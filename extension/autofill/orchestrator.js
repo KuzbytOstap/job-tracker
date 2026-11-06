@@ -1,0 +1,932 @@
+import { AppError, SignInRequiredError, TRACKER_URL, getBase64, getJson, patchJson, postJson } from "../api.js";
+import { looksLikeJobPage } from "../page-heuristics.js";
+import { isBlockedHost } from "./blocked-sites.js";
+import { isClickable } from "./button-classifier.js";
+import { buildFillPlan } from "./fill-plan.js";
+import { buildFillValues } from "./profile-values.js";
+import { buildSummary } from "./run-summary.js";
+
+const MAX_STEPS = 8;
+const STEP_TIMEOUT_MS = 10000;
+const STEP_POLL_MS = 500;
+const STEP_SETTLE_MS = 800;
+const SCAN_ATTEMPTS = 10;
+const SCAN_RETRY_MS = 200;
+const HANDOFF_TTL_MS = 15 * 60 * 1000;
+const HANDOFF_KEY = "jt-handoff";
+const HANDOFF_TARGET_KEY = "jt-handoff-target";
+const HANDOFF_BADGE = "→";
+const KEEP_ALIVE_MS = 20000;
+const LOADER_FILE = "autofill/loader.js";
+const MAX_VACANCY_CHARS = 50000;
+const MIN_MAIN_TEXT_CHARS = 800;
+const MIN_FRAME_TEXT_CHARS = 200;
+const MAX_PAGE_TEXT_CHARS = 120000;
+const MAX_JSON_LD = 5;
+const CV_MIME = "application/pdf";
+const CV_FALLBACK_NAME = "CV.pdf";
+const KNOWN_SITES = ["djinni.co", "dou.ua"];
+const ORDERS = {
+  fill_and_save: ["save", "letter", "fill"],
+  fill: ["letter", "fill"],
+  save: ["save"],
+};
+
+const activeRuns = new Map();
+
+export function chooseOrder(mode) {
+  return ORDERS[mode] ? [...ORDERS[mode]] : [];
+}
+
+function findClickable(scan, kind) {
+  return (scan.buttons || []).find((button) => button.kind === kind && isClickable(button.kind)) || null;
+}
+
+export function nextAction({ scan, stepsTaken, permissionGranted }) {
+  if (!scan) return "stop_nothing";
+  if (!scan.hasApplicationForm && scan.externalApply) return "handoff";
+
+  const kind = scan.hasApplicationForm ? "next" : "open";
+  if (!findClickable(scan, kind)) return scan.hasApplicationForm ? "stop_done" : "stop_nothing";
+  if (!permissionGranted) return "needs_site";
+  if (stepsTaken >= MAX_STEPS) return "stop_limit";
+  return scan.hasApplicationForm ? "click_next" : "click_open";
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const runKey = (tabId) => `jt-run:${tabId}`;
+
+async function readSession(key) {
+  try {
+    const stored = await chrome.storage.session.get(key);
+    return stored[key] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSession(items) {
+  try {
+    await chrome.storage.session.set(items);
+  } catch {
+    return;
+  }
+}
+
+async function removeSession(keys) {
+  try {
+    await chrome.storage.session.remove(keys);
+  } catch {
+    return;
+  }
+}
+
+function originOf(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+function isKnownSite(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return KNOWN_SITES.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+
+async function hasSitePermission(origin) {
+  if (!origin) return false;
+  try {
+    return await chrome.permissions.contains({ origins: [`${origin}/*`] });
+  } catch {
+    return false;
+  }
+}
+
+async function setBadge(tabId, text) {
+  try {
+    await chrome.action.setBadgeText({ tabId, text });
+  } catch {
+    return;
+  }
+}
+
+async function injectLoader(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: [LOADER_FILE] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function sendToTab(tabId, message) {
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+    return response ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function scanTab(tabId) {
+  if (!(await injectLoader(tabId))) return null;
+  for (let attempt = 0; attempt < SCAN_ATTEMPTS; attempt += 1) {
+    const scan = await sendToTab(tabId, { type: "JT_SCAN" });
+    if (scan && Array.isArray(scan.fields)) return scan;
+    await delay(SCAN_RETRY_MS);
+  }
+  return null;
+}
+
+function scanSignature(scan) {
+  return JSON.stringify([
+    scan.url,
+    scan.hasApplicationForm,
+    (scan.fields || []).map((field) => [field.kind, field.label, field.type]),
+    (scan.buttons || []).map((button) => [button.kind, button.text]),
+    scan.submit ? scan.submit.text : null,
+  ]);
+}
+
+function isAllFilled(scan) {
+  if (!scan.hasApplicationForm) return false;
+  const recognized = scan.fields.filter((field) => field.kind !== "other" && field.confidence === "high");
+  return recognized.length > 0 && recognized.every((field) => field.filled);
+}
+
+async function collectPage() {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let previousLength = -1;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const length = document.body ? document.body.innerText.length : 0;
+    if (length > 0 && length === previousLength) break;
+    previousLength = length;
+    await wait(250);
+  }
+
+  const meta = (selector) => {
+    const element = document.querySelector(selector);
+    const value = element ? element.getAttribute("content") : "";
+    return value ? value.trim() : "";
+  };
+
+  const bodyText = document.body ? document.body.innerText : "";
+  let mainText = "";
+  for (const element of document.querySelectorAll("main, [role='main'], article")) {
+    const text = element.innerText || "";
+    if (text.length > mainText.length) mainText = text;
+  }
+  const pageText =
+    mainText.length >= 800 || mainText.length >= bodyText.length * 0.4 ? mainText : bodyText;
+
+  const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')]
+    .map((script) => script.textContent || "")
+    .filter((text) => text.includes("JobPosting"))
+    .map((text) => text.slice(0, 100000))
+    .slice(0, 5);
+
+  return {
+    isTop: window === window.top,
+    title: document.title || "",
+    siteName: meta('meta[property="og:site_name"]'),
+    description: meta('meta[property="og:description"]') || meta('meta[name="description"]'),
+    pageText,
+    jsonLd,
+  };
+}
+
+function mergeFrames(frames, tab) {
+  const top = frames.find((frame) => frame.isTop);
+  const subframes = frames
+    .filter((frame) => !frame.isTop && frame.pageText.length >= MIN_FRAME_TEXT_CHARS)
+    .sort((a, b) => b.pageText.length - a.pageText.length);
+
+  const topText = top ? top.pageText : "";
+  const pageText =
+    topText.length >= MIN_MAIN_TEXT_CHARS || subframes.length === 0
+      ? topText
+      : [topText, ...subframes.map((frame) => frame.pageText)].filter(Boolean).join("\n\n");
+
+  return {
+    url: tab.url,
+    title: ((top && top.title) || tab.title || "").slice(0, 500),
+    siteName: ((top && top.siteName) || "").slice(0, 200),
+    description: ((top && top.description) || "").slice(0, 2000),
+    pageText: pageText.slice(0, MAX_PAGE_TEXT_CHARS),
+    jsonLd: [...new Set(frames.flatMap((frame) => frame.jsonLd))].slice(0, MAX_JSON_LD),
+  };
+}
+
+async function readPage(tab) {
+  let results = [];
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, allFrames: true },
+      func: collectPage,
+    });
+  } catch {
+    try {
+      results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: collectPage,
+      });
+    } catch {
+      results = [];
+    }
+  }
+
+  const frames = (results || []).map((entry) => entry.result).filter(Boolean);
+  return frames.length > 0 ? mergeFrames(frames, tab) : null;
+}
+
+async function readHandoff(tabId) {
+  try {
+    const stored = await chrome.storage.session.get([HANDOFF_KEY, HANDOFF_TARGET_KEY]);
+    const handoff = stored[HANDOFF_KEY];
+    if (!handoff || stored[HANDOFF_TARGET_KEY] !== tabId) return null;
+    if (Date.now() - handoff.createdAt > HANDOFF_TTL_MS) {
+      await removeSession([HANDOFF_KEY, HANDOFF_TARGET_KEY]);
+      return null;
+    }
+    return handoff;
+  } catch {
+    return null;
+  }
+}
+
+function createReport(cvId) {
+  return {
+    blocked: null,
+    permissionMissing: false,
+    noForm: false,
+    filledCount: 0,
+    totalFillable: 0,
+    skipped: [],
+    warnings: [],
+    consentsLeft: 0,
+    letter: "not_needed",
+    cv: cvId ? "no_field" : "not_chosen",
+    submit: { found: false, label: null },
+    externalApply: null,
+    stoppedReason: null,
+    stepsTaken: 0,
+    save: "not_requested",
+    letterSaved: "not_applicable",
+    onlySave: false,
+  };
+}
+
+function createState(tabId, mode) {
+  return {
+    tabId,
+    status: "running",
+    phase: "scan",
+    mode,
+    stepsTaken: 0,
+    report: null,
+    summary: null,
+    letter: null,
+    applicationId: null,
+    error: null,
+  };
+}
+
+async function persist(run, patch) {
+  if (run.removed) return;
+  run.state = { ...run.state, ...patch };
+  await writeSession({ [runKey(run.tabId)]: run.state });
+}
+
+async function setPhase(run, phase) {
+  if (run.cancelled) return;
+  await persist(run, { phase });
+}
+
+function errorPayload(error) {
+  if (error instanceof AppError) return { key: error.key, params: error.params || {} };
+  return { key: "errorGeneric", params: {} };
+}
+
+function finalReport(run) {
+  const report = run.report;
+  report.stepsTaken = run.stepsTaken;
+  if (run.cancelled) report.stoppedReason = "cancelled";
+  report.onlySave = !run.order.includes("fill");
+  if (!report.blocked) report.noForm = report.onlySave ? true : !run.formSeen;
+  const href = run.lastScan && run.lastScan.externalApply ? run.lastScan.externalApply.href : null;
+  report.externalApply = href ? { href } : null;
+  return { ...report, skipped: [...report.skipped], warnings: [...report.warnings] };
+}
+
+async function finishRun(run) {
+  const report = finalReport(run);
+  if (run.handoff) await setBadge(run.tabId, "");
+  await persist(run, {
+    status: run.cancelled ? "cancelled" : "done",
+    stepsTaken: run.stepsTaken,
+    report,
+    summary: buildSummary(report),
+    letter: run.letter,
+    applicationId: run.application ? run.application.id : null,
+    context: {
+      cvId: run.cvId,
+      company: run.company,
+      position: run.position,
+      vacancyText: run.vacancy.text.slice(0, MAX_VACANCY_CHARS),
+      title: run.vacancy.title,
+    },
+  });
+}
+
+async function failRun(run, error) {
+  if (run.cancelled) {
+    await finishRun(run);
+    return;
+  }
+  await persist(run, { status: "error", error: errorPayload(error), stepsTaken: run.stepsTaken });
+}
+
+function vacancyLooksValid(run) {
+  const text = run.vacancy.text || "";
+  if (!text.trim()) return false;
+  if (run.vacancy.trusted) return true;
+  return looksLikeJobPage({ title: run.vacancy.title || "", pageText: text, jsonLd: [] });
+}
+
+async function saveApplication(run) {
+  try {
+    if (run.handoff && run.handoff.applicationId) {
+      run.application = await getJson(`/api/applications/${encodeURIComponent(run.handoff.applicationId)}`);
+      run.report.save = "duplicate";
+    } else {
+      const capture = await readPage(run.tab);
+      if (!capture) {
+        run.report.save = "failed";
+        run.report.permissionMissing = !run.permissionGranted;
+        return;
+      }
+      const response = await postJson("/api/applications/from-page", capture);
+      if (response.status !== "created" && response.status !== "duplicate") {
+        run.report.save = "failed";
+        return;
+      }
+      run.application = response.application;
+      run.report.save = response.status === "created" ? "saved" : "duplicate";
+    }
+  } catch (error) {
+    if (error instanceof SignInRequiredError) throw error;
+    run.application = null;
+    run.report.save = "failed";
+    return;
+  }
+
+  const application = run.application;
+  run.company = application.company || run.company;
+  run.position = application.position || run.position;
+  if (application.jobPostingText) {
+    run.vacancy = { text: application.jobPostingText, title: run.vacancy.title, trusted: true };
+  }
+  await persist(run, { applicationId: application.id });
+}
+
+async function generateLetter(run) {
+  if (!vacancyLooksValid(run)) {
+    run.report.letter = "skipped_no_text";
+    return;
+  }
+  await setPhase(run, "letter");
+  const body = {
+    vacancyText: run.vacancy.text.slice(0, MAX_VACANCY_CHARS),
+    company: run.company,
+    position: run.position,
+  };
+  if (run.cvId) body.cvId = run.cvId;
+  try {
+    const outcome = await postJson("/api/profile/cover-letter", body);
+    if (outcome.status === "ok" && outcome.letter) {
+      run.letter = outcome.letter;
+      await persist(run, { letter: run.letter });
+    } else {
+      run.report.letter = "failed";
+    }
+  } catch (error) {
+    if (error instanceof SignInRequiredError) throw error;
+    run.report.letter = "failed";
+  }
+}
+
+async function cvFileName(cvId) {
+  try {
+    const cvs = await getJson("/api/profile/cvs");
+    const cv = Array.isArray(cvs) ? cvs.find((item) => item.id === cvId) : null;
+    return cv && cv.fileName ? cv.fileName : CV_FALLBACK_NAME;
+  } catch {
+    return CV_FALLBACK_NAME;
+  }
+}
+
+async function loadCv(run) {
+  try {
+    const base64 = await getBase64(`/api/profile/cvs/${encodeURIComponent(run.cvId)}/file`);
+    run.cvFile = { name: await cvFileName(run.cvId), mime: CV_MIME, base64 };
+  } catch (error) {
+    if (error instanceof SignInRequiredError) throw error;
+    run.report.cv = "failed";
+  }
+}
+
+function hasOpenField(scan, kind) {
+  return scan.fields.some((field) => field.kind === kind && field.confidence === "high" && !field.filled);
+}
+
+async function prepareAssets(run, scan) {
+  let fetched = false;
+  if (run.order.includes("letter") && !run.letterAttempted && hasOpenField(scan, "coverLetter")) {
+    run.letterAttempted = true;
+    fetched = true;
+    await generateLetter(run);
+  }
+  if (run.cvId && !run.cvAttempted && hasOpenField(scan, "cv")) {
+    run.cvAttempted = true;
+    fetched = true;
+    await loadCv(run);
+  }
+  return fetched;
+}
+
+function recordFill(run, scan, plan, files, result) {
+  const report = run.report;
+  const fieldsById = new Map(scan.fields.map((field) => [field.id, field]));
+  const labelOf = (id) => (fieldsById.get(id) ? fieldsById.get(id).label : "");
+  const kindOf = (id) => (fieldsById.get(id) ? fieldsById.get(id).kind : "other");
+  const filled = new Set(result.filled || []);
+  const targets = [...plan.fields.map((field) => field.id), ...files.map((file) => file.id)];
+  const counted = plan.skipped.filter((item) => !fieldsById.get(item.id) || fieldsById.get(item.id).type !== "file");
+
+  report.filledCount += targets.filter((id) => filled.has(id)).length;
+  report.totalFillable += targets.length + counted.length;
+
+  for (const item of counted) {
+    report.skipped.push({ kind: item.kind, label: labelOf(item.id), reason: item.reason });
+  }
+  for (const item of result.failed || []) {
+    if (targets.includes(item.id)) {
+      report.skipped.push({ kind: kindOf(item.id), label: labelOf(item.id), reason: item.reason || "failed" });
+    }
+  }
+
+  for (const field of plan.fields) {
+    if (kindOf(field.id) !== "coverLetter") continue;
+    if (filled.has(field.id)) report.letter = "inserted";
+    else if (report.letter !== "inserted") report.letter = "failed";
+  }
+  for (const file of files) {
+    if (filled.has(file.id)) report.cv = "attached";
+    else if (report.cv !== "attached") report.cv = "failed";
+  }
+
+  for (const warning of plan.warnings) {
+    if (run.warningTexts.has(warning.text)) continue;
+    run.warningTexts.add(warning.text);
+    report.warnings.push({ kind: warning.kind, text: warning.text });
+  }
+  for (const consent of scan.consents || []) {
+    const left = consent.required && consent.decision !== "tick" && consent.decision !== "warn";
+    const tickFailed = plan.ticks.includes(consent.id) && !filled.has(consent.id);
+    if (!consent.checked && (left || tickFailed)) run.consentTexts.add(consent.text);
+  }
+  report.consentsLeft = run.consentTexts.size;
+}
+
+async function fillPass(run, scan) {
+  if (!scan.hasApplicationForm) return;
+  run.formSeen = true;
+
+  const fetched = await prepareAssets(run, scan);
+  if (run.cancelled) return;
+  const current = fetched ? (await scanTab(run.tabId)) || scan : scan;
+  if (!current.hasApplicationForm || run.cancelled) return;
+  if (current !== scan && !(await staysOnStartSite(run, current))) return;
+
+  await setPhase(run, "fill");
+  const plan = buildFillPlan({
+    scan: current,
+    values: run.values,
+    letter: run.letter,
+    cvChosen: Boolean(run.cvFile),
+  });
+  const files = run.cvFile ? plan.files.map((file) => ({ id: file.id, ...run.cvFile })) : [];
+  const fields = plan.fields.map((field) => ({ id: field.id, value: field.value }));
+  const response = await sendToTab(run.tabId, { type: "JT_FILL", fields, ticks: plan.ticks, files });
+  const result = response || {
+    filled: [],
+    failed: [...fields, ...files].map((item) => ({ id: item.id, reason: "no_response" })),
+  };
+  recordFill(run, current, plan, files, result);
+}
+
+async function waitForChange(run, before) {
+  const deadline = Date.now() + STEP_TIMEOUT_MS;
+  while (Date.now() < deadline && !run.cancelled) {
+    await delay(STEP_POLL_MS);
+    const scan = await scanTab(run.tabId);
+    if (scan && scanSignature(scan) !== before) {
+      await delay(STEP_SETTLE_MS);
+      return (await scanTab(run.tabId)) || scan;
+    }
+  }
+  return null;
+}
+
+async function takeStep(run, scan, kind) {
+  const button = findClickable(scan, kind);
+  if (!button || run.cancelled) return null;
+
+  await setPhase(run, "steps");
+  const before = scanSignature(scan);
+  const result = await sendToTab(run.tabId, { type: "JT_CLICK", id: button.id });
+  if (result && !result.clicked) return null;
+
+  run.stepsTaken += 1;
+  run.report.stepsTaken = run.stepsTaken;
+  if (!run.cancelled) await persist(run, { stepsTaken: run.stepsTaken });
+  return waitForChange(run, before);
+}
+
+function applyStop(run, action, scan) {
+  if (action === "stop_limit") run.report.stoppedReason = "limit";
+  if (action === "needs_site") run.report.permissionMissing = true;
+  if (action === "stop_done" && scan.hasStepEvidence && !scan.submit) run.report.stoppedReason = "no_next";
+}
+
+async function staysOnStartSite(run, scan) {
+  let tab;
+  try {
+    tab = await chrome.tabs.get(run.tabId);
+  } catch {
+    return false;
+  }
+  return [tab.url || "", (scan && scan.url) || ""].every(
+    (url) => originOf(url) === run.startOrigin && !isBlockedHost(url).blocked,
+  );
+}
+
+async function fillAndStep(run) {
+  let scan = await scanTab(run.tabId);
+  if (!scan) {
+    run.report.permissionMissing = !run.permissionGranted;
+    return;
+  }
+
+  while (!run.cancelled) {
+    if (!(await staysOnStartSite(run, scan))) {
+      run.report.stoppedReason = "no_next";
+      return;
+    }
+    run.lastScan = scan;
+    await fillPass(run, scan);
+    if (run.cancelled) return;
+
+    const current = (await scanTab(run.tabId)) || scan;
+    if (!(await staysOnStartSite(run, current))) {
+      run.report.stoppedReason = "no_next";
+      return;
+    }
+    run.lastScan = current;
+    const action = nextAction({ scan: current, stepsTaken: run.stepsTaken, permissionGranted: run.permissionGranted });
+
+    if (action === "click_open" || action === "click_next") {
+      const next = await takeStep(run, current, action === "click_open" ? "open" : "next");
+      if (!next) {
+        if (!run.cancelled) run.report.stoppedReason = "no_next";
+        return;
+      }
+      scan = next;
+      continue;
+    }
+
+    applyStop(run, action, current);
+    return;
+  }
+}
+
+async function highlightSubmit(run) {
+  if (!run.formSeen || run.cancelled) return;
+  const result = await sendToTab(run.tabId, { type: "JT_HIGHLIGHT_SUBMIT" });
+  if (result) run.report.submit = { found: Boolean(result.found), label: result.label ?? null };
+}
+
+async function storeLetter(run) {
+  const { report, application } = run;
+  if (report.letter !== "inserted" || !application) return;
+  if (report.save !== "saved" && report.save !== "duplicate") return;
+  if (application.coverLetterText) {
+    report.letterSaved = "already_had";
+    return;
+  }
+  try {
+    await patchJson(`/api/applications/${encodeURIComponent(application.id)}`, {
+      coverLetterText: run.letter,
+      expectedUpdatedAt: application.updatedAt,
+    });
+    report.letterSaved = "saved";
+  } catch {
+    report.letterSaved = "failed";
+  }
+}
+
+async function performRun(run) {
+  run.tab = await chrome.tabs.get(run.tabId);
+  const url = run.tab.url || "";
+  const origin = originOf(url);
+  run.startOrigin = origin;
+  run.vacancy = run.handoff
+    ? { text: run.handoff.vacancyText || "", title: run.handoff.title || "", trusted: false }
+    : { text: "", title: run.tab.title || "", trusted: false };
+
+  if (origin && origin === originOf(TRACKER_URL)) throw new AppError("errorOwnSite");
+  if (origin) {
+    const blocked = isBlockedHost(url);
+    if (blocked.blocked) {
+      run.report.blocked = blocked.reason;
+      return;
+    }
+  }
+  if (!origin) {
+    run.report.permissionMissing = true;
+    if (run.order.includes("save")) run.report.save = "failed";
+    return;
+  }
+
+  run.permissionGranted = isKnownSite(url) || (await hasSitePermission(origin));
+
+  if (run.order.includes("fill")) {
+    const scan = await scanTab(run.tabId);
+    if (!scan) {
+      run.report.permissionMissing = !run.permissionGranted;
+      if (run.order.includes("save")) run.report.save = "failed";
+      return;
+    }
+    run.lastScan = scan;
+    if (!run.handoff) run.vacancy = { text: scan.pageText || "", title: scan.title || run.vacancy.title, trusted: false };
+
+    await setPhase(run, "profile");
+    run.values = buildFillValues(await getJson("/api/profile"));
+  }
+
+  if (run.order.includes("save")) {
+    await setPhase(run, "save");
+    await saveApplication(run);
+  }
+  if (run.cancelled || !run.order.includes("fill")) return;
+
+  await fillAndStep(run);
+  if (run.cancelled) return;
+  await highlightSubmit(run);
+  await storeLetter(run);
+}
+
+function startKeepAlive() {
+  return setInterval(() => {
+    try {
+      Promise.resolve(chrome.runtime.getPlatformInfo()).catch(() => undefined);
+    } catch {
+      return;
+    }
+  }, KEEP_ALIVE_MS);
+}
+
+async function executeRun(run) {
+  const keepAlive = startKeepAlive();
+  try {
+    await performRun(run);
+    await finishRun(run);
+  } catch (error) {
+    await failRun(run, error);
+  } finally {
+    clearInterval(keepAlive);
+    activeRuns.delete(run.tabId);
+  }
+}
+
+async function startRun({ tabId, mode, cvId }) {
+  if (!Number.isInteger(tabId)) return { ok: false, error: "invalid_tab" };
+  if (!ORDERS[mode]) return { ok: false, error: "invalid_mode" };
+  if (activeRuns.has(tabId)) return { ok: false, error: "already_running" };
+
+  const chosenCv = typeof cvId === "string" && cvId ? cvId : null;
+  const run = {
+    tabId,
+    mode,
+    order: chooseOrder(mode),
+    cvId: chosenCv,
+    cancelled: false,
+    removed: false,
+    stepsTaken: 0,
+    state: createState(tabId, mode),
+    report: createReport(chosenCv),
+    tab: null,
+    startOrigin: "",
+    handoff: null,
+    permissionGranted: false,
+    values: null,
+    vacancy: { text: "", title: "", trusted: false },
+    company: null,
+    position: null,
+    application: null,
+    letter: null,
+    letterAttempted: false,
+    cvFile: null,
+    cvAttempted: false,
+    formSeen: false,
+    lastScan: null,
+    warningTexts: new Set(),
+    consentTexts: new Set(),
+  };
+  activeRuns.set(tabId, run);
+
+  run.handoff = await readHandoff(tabId);
+  if (run.handoff) {
+    run.company = run.handoff.company;
+    run.position = run.handoff.position;
+    if (!run.cvId && run.handoff.cvId) {
+      run.cvId = run.handoff.cvId;
+      run.report.cv = "no_field";
+    }
+  }
+
+  await persist(run, {});
+  executeRun(run);
+  return { ok: true };
+}
+
+async function cancelRun(tabId) {
+  const run = activeRuns.get(tabId);
+  if (!run) return false;
+  run.cancelled = true;
+  const report = finalReport(run);
+  await persist(run, {
+    status: "cancelled",
+    stepsTaken: run.stepsTaken,
+    report,
+    summary: buildSummary(report),
+  });
+  return true;
+}
+
+async function getRun(tabId) {
+  const state = await readSession(runKey(tabId));
+  if (state && state.status === "running" && !activeRuns.has(tabId)) {
+    const orphaned = { ...state, status: "error", error: { key: "errorGeneric", params: {} } };
+    await writeSession({ [runKey(tabId)]: orphaned });
+    return orphaned;
+  }
+  return state;
+}
+
+async function probeTab(tabId) {
+  const result = {
+    blocked: null,
+    origin: "",
+    siteGranted: false,
+    isKnownSite: false,
+    hasApplicationForm: false,
+    allFilled: false,
+    externalApply: null,
+    handoff: null,
+  };
+
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    return result;
+  }
+  const url = tab.url || "";
+  const origin = originOf(url);
+  if (!origin) return result;
+
+  result.origin = origin;
+  const blocked = isBlockedHost(url);
+  if (blocked.blocked) {
+    result.blocked = blocked.reason;
+    return result;
+  }
+  if (origin === originOf(TRACKER_URL)) return result;
+
+  result.isKnownSite = isKnownSite(url);
+  result.siteGranted = await hasSitePermission(origin);
+  result.handoff = await readHandoff(tabId);
+
+  const active = activeRuns.get(tabId);
+  const scan = active ? active.lastScan : await scanTab(tabId);
+  if (scan) {
+    result.hasApplicationForm = Boolean(scan.hasApplicationForm);
+    result.allFilled = isAllFilled(scan);
+    result.externalApply = scan.externalApply && scan.externalApply.href ? { href: scan.externalApply.href } : null;
+  }
+  return result;
+}
+
+function safeHref(href) {
+  return originOf(href) ? href : null;
+}
+
+async function applicationLabels(applicationId) {
+  try {
+    const application = await getJson(`/api/applications/${encodeURIComponent(applicationId)}`);
+    return { company: application.company || null, position: application.position || null };
+  } catch {
+    return {};
+  }
+}
+
+async function openExternal(tabId) {
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    return false;
+  }
+  if (!originOf(tab.url || "") || isBlockedHost(tab.url).blocked) return false;
+
+  const scan = await scanTab(tabId);
+  const state = await readSession(runKey(tabId));
+  const stateHref = state && state.report && state.report.externalApply ? state.report.externalApply.href : null;
+  const href = safeHref((scan && scan.externalApply && scan.externalApply.href) || stateHref || "");
+  if (!href) return false;
+
+  const context = (state && state.context) || {};
+  const applicationId = (state && state.applicationId) || null;
+  const labels =
+    applicationId && (!context.company || !context.position) ? await applicationLabels(applicationId) : {};
+
+  const handoff = {
+    sourceTabId: tabId,
+    vacancyText: (context.vacancyText || (scan && scan.pageText) || "").slice(0, MAX_VACANCY_CHARS),
+    title: context.title || (scan && scan.title) || tab.title || "",
+    applicationId,
+    company: context.company || labels.company || null,
+    position: context.position || labels.position || null,
+    cvId: context.cvId ?? null,
+    createdAt: Date.now(),
+  };
+
+  let created;
+  try {
+    created = await chrome.tabs.create({ url: href, openerTabId: tabId, index: tab.index + 1 });
+  } catch {
+    return false;
+  }
+  await writeSession({ [HANDOFF_KEY]: handoff, [HANDOFF_TARGET_KEY]: created.id });
+  await setBadge(created.id, HANDOFF_BADGE);
+  return true;
+}
+
+const HANDLERS = {
+  JT_PROBE: (message) => probeTab(message.tabId),
+  JT_RUN_START: (message) => startRun(message),
+  JT_RUN_CANCEL: async (message) => ({ ok: await cancelRun(message.tabId) }),
+  JT_RUN_GET: async (message) => ({ run: await getRun(message.tabId) }),
+  JT_OPEN_EXTERNAL: async (message) => ({ ok: await openExternal(message.tabId) }),
+};
+
+function handleMessage(message, sender, sendResponse) {
+  if (!message || typeof message.type !== "string" || !HANDLERS[message.type]) return false;
+  if (!sender || sender.tab || sender.id !== chrome.runtime.id) return false;
+
+  HANDLERS[message.type](message).then(sendResponse, () => sendResponse({ ok: false, error: "failed" }));
+  return true;
+}
+
+async function refreshHandoffBadge(tabId) {
+  if (await readHandoff(tabId)) await setBadge(tabId, HANDOFF_BADGE);
+}
+
+function handleTabUpdated(tabId, changeInfo) {
+  if ((changeInfo.url || changeInfo.status === "loading") && !activeRuns.has(tabId)) removeSession(runKey(tabId));
+  if (changeInfo.status === "complete") refreshHandoffBadge(tabId);
+}
+
+async function handleTabRemoved(tabId) {
+  const run = activeRuns.get(tabId);
+  if (run) {
+    run.cancelled = true;
+    run.removed = true;
+  }
+  await removeSession(runKey(tabId));
+  const stored = await readSession(HANDOFF_TARGET_KEY);
+  if (stored === tabId) await removeSession([HANDOFF_KEY, HANDOFF_TARGET_KEY]);
+}
+
+export function registerOrchestrator() {
+  chrome.runtime.onMessage.addListener(handleMessage);
+  chrome.tabs.onUpdated.addListener(handleTabUpdated);
+  chrome.tabs.onRemoved.addListener(handleTabRemoved);
+}

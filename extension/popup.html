@@ -72,6 +72,44 @@
         <p id="page-title" class="page-title"></p>
         <p class="muted" data-i18n="idleHint"></p>
         <button id="track" class="btn btn-primary" type="button" data-i18n="idleCta"></button>
+        <section id="autofill" class="autofill" aria-labelledby="autofill-title" hidden>
+          <h2 id="autofill-title" class="autofill-title" data-i18n="run.title"></h2>
+          <p id="run-handoff" class="run-handoff" hidden></p>
+          <p id="run-blocked" class="muted" hidden></p>
+          <div id="run-summary" class="summary" hidden>
+            <p id="run-headline" class="status summary-headline" tabindex="-1"></p>
+            <ul id="run-items" class="reasons summary-items" hidden></ul>
+            <p id="run-action" class="muted" hidden></p>
+            <button id="run-action-button" class="btn btn-primary" type="button" hidden></button>
+            <a id="run-sign-in" class="btn btn-primary" target="_blank" rel="noopener" data-i18n="signInCta" hidden></a>
+            <details id="run-letter" class="letter" hidden>
+              <summary data-i18n="run.letterPreview"></summary>
+              <p id="run-letter-text" class="letter-text"></p>
+            </details>
+          </div>
+          <div id="run-progress" class="run-progress" hidden>
+            <p id="run-phase" class="status" aria-hidden="true"></p>
+            <div class="progress" aria-hidden="true"><span></span></div>
+            <button id="run-cancel" class="btn btn-secondary" type="button" data-i18n="cancel"></button>
+          </div>
+          <p id="run-notice" class="notice" role="alert" hidden></p>
+          <p id="run-hint" class="muted" hidden></p>
+          <button id="run-continue" class="btn btn-primary" type="button" data-i18n="run.cta.continueOnSite" hidden></button>
+          <div id="run-site" class="site" hidden>
+            <p id="run-site-text" class="muted"></p>
+            <button id="run-grant" class="btn btn-secondary" type="button" data-i18n="run.cta.grantSite"></button>
+            <button id="run-forget" class="btn btn-secondary" type="button" data-i18n="run.cta.forgetSite"></button>
+          </div>
+          <label id="run-cv-field" class="field" hidden>
+            <span class="field-label" data-i18n="run.cvLabel"></span>
+            <select id="run-cv" class="select"></select>
+          </label>
+          <div id="run-start" class="actions run-actions" hidden>
+            <button id="run-fill-save" class="btn btn-primary" type="button" data-i18n="run.fillAndSave"></button>
+            <button id="run-fill" class="btn btn-secondary" type="button" data-i18n="run.fillOnly"></button>
+            <button id="run-save" class="btn btn-primary" type="button" data-i18n="run.save" hidden></button>
+          </div>
+        </section>
       </section>
 
       <section id="view-loading" class="view" hidden>
@@ -110,6 +148,8 @@
           <button id="retry" class="btn btn-secondary" type="button" data-i18n="retry" hidden></button>
         </div>
       </section>
+
+      <p id="run-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

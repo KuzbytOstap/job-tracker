@@ -597,6 +597,166 @@ p {
   flex: 1;
 }
 
+.autofill {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.autofill-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.run-handoff {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  --summary-tone: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--summary-tone);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.summary[data-tone="done"] {
+  --summary-tone: var(--ok);
+}
+
+.summary[data-tone="partial"],
+.summary[data-tone="needs_site"] {
+  --summary-tone: var(--warn);
+}
+
+.summary[data-tone="handoff"] {
+  --summary-tone: var(--info);
+}
+
+.summary[data-tone="blocked"] {
+  --summary-tone: var(--danger);
+}
+
+.summary-headline {
+  overflow-wrap: anywhere;
+}
+
+.summary-headline:focus {
+  outline: none;
+}
+
+.summary-items {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.letter summary {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.letter summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.letter-text {
+  max-height: 160px;
+  margin-top: 6px;
+  overflow: auto;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notice {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.site {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.site .muted {
+  flex: 1 1 100%;
+}
+
+.site .btn {
+  flex: 1 1 auto;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.select:disabled {
+  opacity: 0.55;
+}
+
+.run-actions {
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.run-actions > * {
+  flex: 1 1 130px;
+}
+
+.autofill .btn {
+  padding: 8px 12px;
+  line-height: 1.25;
+  text-align: center;
+}
+
 @keyframes float {
   0%,
   100% {

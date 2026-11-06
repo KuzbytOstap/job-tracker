@@ -1,0 +1,60 @@
+const SUBMIT_WORDS = [
+  /\bsubmit/,
+  /\bsend\b/,
+  /\bfinish\b/,
+  /\bcomplete\b/,
+  /\bconfirm\b/,
+  /\bpay\b/,
+  /\bbuy\b/,
+  /відправ/,
+  /надісл/,
+  /підтверд/,
+  /оплат/,
+  /отправ/,
+  /заверш/,
+  /подтверд/,
+];
+
+const NEXT_WORDS = [/\bnext\b/, /\bcontinue\b/, /далі/, /продовжи/, /наступн/, /далее/, /продолжи/, /следующ/];
+
+const OPEN_WORDS = [
+  /\bapply\b/,
+  /\binterested\b/,
+  /подати заявку/,
+  /подати резюме/,
+  /відгукн/,
+  /откликн/,
+  /подать заявку/,
+  /подать резюме/,
+];
+
+function normalize(text) {
+  return String(text ?? "")
+    .toLowerCase()
+    .replace(/[’ʼ`´‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchesAny(text, patterns) {
+  return patterns.some((pattern) => pattern.test(text));
+}
+
+export function classifyButton({ text, type, insideFormWithVisibleInputs, hasApplicationForm, hasStepEvidence }) {
+  const normalized = normalize(text);
+  const submitsForm = String(type ?? "").toLowerCase() === "submit" && Boolean(insideFormWithVisibleInputs);
+  if (matchesAny(normalized, SUBMIT_WORDS)) return "submit";
+  if (matchesAny(normalized, NEXT_WORDS)) {
+    if (hasStepEvidence) return "next";
+    return submitsForm ? "submit" : "other";
+  }
+  if (matchesAny(normalized, OPEN_WORDS)) {
+    if (insideFormWithVisibleInputs) return "submit";
+    return hasApplicationForm ? "other" : "open";
+  }
+  return submitsForm ? "submit" : "other";
+}
+
+export function isClickable(kind) {
+  return kind === "open" || kind === "next";
+}

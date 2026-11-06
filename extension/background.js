@@ -1,3 +1,5 @@
+import { registerOrchestrator } from "./autofill/orchestrator.js";
+
 function drawIcon(size) {
   const canvas = new OffscreenCanvas(size, size);
   const context = canvas.getContext("2d");
@@ -37,3 +39,4 @@ function setToolbarIcon() {
 
 chrome.runtime.onInstalled.addListener(setToolbarIcon);
 chrome.runtime.onStartup.addListener(setToolbarIcon);
+registerOrchestrator();
