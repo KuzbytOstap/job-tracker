@@ -19,6 +19,8 @@ const EMPTY_PROFILE: ProfileDTO = {
   salary: { amount: null, currency: null, period: null },
   employmentTypes: [],
   workFormats: [],
+  languages: [],
+  startAvailability: null,
   coverLetterPrompt: null,
   defaultCoverLetterPrompt: "Default prompt",
 };
@@ -33,6 +35,8 @@ const FULL_PROFILE: ProfileDTO = {
   salary: { amount: 5000, currency: "USD", period: "MONTH" },
   employmentTypes: ["FULL_TIME", "CONTRACT"],
   workFormats: ["REMOTE"],
+  languages: [{ language: "English", level: "C1" }],
+  startAvailability: "TWO_WEEKS",
 };
 
 describe("personal form values", () => {
@@ -96,6 +100,8 @@ describe("search form values", () => {
       salaryPeriod: "",
       employmentTypes: [],
       workFormats: [],
+      languages: [],
+      startAvailability: "",
     });
   });
 
@@ -107,6 +113,8 @@ describe("search form values", () => {
       salary: { amount: 5000, currency: "USD", period: "MONTH" },
       employmentTypes: ["FULL_TIME", "CONTRACT"],
       workFormats: ["REMOTE"],
+      languages: [{ language: "English", level: "C1" }],
+      startAvailability: "TWO_WEEKS",
     });
   });
 
@@ -159,6 +167,19 @@ describe("search form values", () => {
 
     expect(searchFormSchema.safeParse({ ...base, employmentTypes: ["INTERN"] }).success).toBe(false);
     expect(searchFormSchema.safeParse({ ...base, workFormats: ["MOON"] }).success).toBe(false);
+  });
+
+  it("requires a language name and a known level, and clears an unset start", () => {
+    const base = searchFormValuesFromProfile(EMPTY_PROFILE);
+
+    expect(searchFormSchema.safeParse({ ...base, languages: [{ language: " ", level: "B2" }] }).success).toBe(false);
+    expect(searchFormSchema.safeParse({ ...base, languages: [{ language: "Polish", level: "Fluent" }] }).success).toBe(
+      false,
+    );
+    expect(searchFormSchema.safeParse({ ...base, startAvailability: "TOMORROW" }).success).toBe(false);
+    expect(
+      searchFormValuesToPayload({ ...base, languages: [{ language: " Polish ", level: "A2" }] }),
+    ).toMatchObject({ languages: [{ language: "Polish", level: "A2" }], startAvailability: null });
   });
 });
 

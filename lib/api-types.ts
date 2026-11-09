@@ -120,6 +120,15 @@ export type AutoIgnoreSettingsDTO = {
 export type SalaryPeriodValue = "HOUR" | "MONTH" | "YEAR";
 export type EmploymentTypeValue = "FULL_TIME" | "PART_TIME" | "CONTRACT";
 export type WorkFormatValue = "REMOTE" | "ONSITE" | "HYBRID";
+export type LanguageLevelValue = "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | "NATIVE";
+export type StartAvailabilityValue =
+  | "IMMEDIATELY"
+  | "ONE_WEEK"
+  | "TWO_WEEKS"
+  | "ONE_MONTH"
+  | "TWO_MONTHS"
+  | "THREE_MONTHS";
+export type ProfileLanguageDTO = { language: string; level: LanguageLevelValue };
 
 export type ProfileDTO = {
   firstName: string | null;
@@ -140,6 +149,8 @@ export type ProfileDTO = {
   };
   employmentTypes: EmploymentTypeValue[];
   workFormats: WorkFormatValue[];
+  languages: ProfileLanguageDTO[];
+  startAvailability: StartAvailabilityValue | null;
   coverLetterPrompt: string | null;
   defaultCoverLetterPrompt: string;
 };
@@ -163,6 +174,8 @@ export type UpdateProfilePayload = {
   };
   employmentTypes?: EmploymentTypeValue[];
   workFormats?: WorkFormatValue[];
+  languages?: ProfileLanguageDTO[];
+  startAvailability?: StartAvailabilityValue | null;
   coverLetterPrompt?: string | null;
 };
 

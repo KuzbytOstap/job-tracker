@@ -66,6 +66,20 @@ describe("updateProfileSchema", () => {
     expect(updateProfileSchema.safeParse({ contactEmail: "not-an-email" }).success).toBe(false);
   });
 
+  it("keeps the first entry of a repeated language and rejects unknown levels or starts", () => {
+    const parsed = updateProfileSchema.parse({
+      languages: [
+        { language: "English", level: "C1" },
+        { language: "english", level: "B2" },
+      ],
+      startAvailability: "TWO_WEEKS",
+    });
+    expect(parsed.languages).toEqual([{ language: "English", level: "C1" }]);
+    expect(parsed.startAvailability).toBe("TWO_WEEKS");
+    expect(updateProfileSchema.safeParse({ languages: [{ language: "Polish", level: "Fluent" }] }).success).toBe(false);
+    expect(updateProfileSchema.safeParse({ startAvailability: "TOMORROW" }).success).toBe(false);
+  });
+
   it("rejects a salary period outside HOUR MONTH YEAR", () => {
     expect(updateProfileSchema.safeParse({ salary: { period: "WEEK" } }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ salary: { period: "MONTH" } }).success).toBe(true);

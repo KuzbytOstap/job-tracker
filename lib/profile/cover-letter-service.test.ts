@@ -44,6 +44,8 @@ function profile(overrides: Record<string, unknown> = {}) {
     salary: { amount: null, currency: null, period: null },
     employmentTypes: [],
     workFormats: [],
+    languages: [],
+    startAvailability: null,
     coverLetterPrompt: null,
     defaultCoverLetterPrompt: DEFAULT_COVER_LETTER_PROMPT,
     ...overrides,

@@ -31,6 +31,8 @@ function row(overrides: Record<string, unknown> = {}) {
     salaryPeriod: null,
     employmentTypes: [],
     workFormats: [],
+    languages: [],
+    startAvailability: null,
     coverLetterPrompt: null,
     ...overrides,
   };
@@ -57,6 +59,8 @@ describe("getProfile", () => {
       salary: { amount: null, currency: null, period: null },
       employmentTypes: [],
       workFormats: [],
+      languages: [],
+      startAvailability: null,
       coverLetterPrompt: null,
       defaultCoverLetterPrompt: DEFAULT_COVER_LETTER_PROMPT,
     });
@@ -85,6 +89,18 @@ describe("getProfile", () => {
     expect(profile.workFormats).toEqual(["REMOTE", "HYBRID"]);
     expect(profile.coverLetterPrompt).toBe("Be brief.");
     expect(profile.defaultCoverLetterPrompt).toBe(DEFAULT_COVER_LETTER_PROMPT);
+  });
+
+  it("maps languages and the start date and drops malformed stored languages", async () => {
+    findUniqueMock.mockResolvedValue(
+      row({ languages: [{ language: "English", level: "C1" }], startAvailability: "TWO_WEEKS" }),
+    );
+    const profile = await getProfile("user_1");
+    expect(profile.languages).toEqual([{ language: "English", level: "C1" }]);
+    expect(profile.startAvailability).toBe("TWO_WEEKS");
+
+    findUniqueMock.mockResolvedValue(row({ languages: [{ language: "English", level: "Fluent" }] }));
+    expect((await getProfile("user_1")).languages).toEqual([]);
   });
 
   it("never selects the CV or other tables", async () => {
@@ -152,6 +168,8 @@ describe("updateProfile", () => {
       salary: { amount: 40, currency: "EUR", period: "HOUR" },
       employmentTypes: ["CONTRACT"],
       workFormats: [],
+      languages: [{ language: "Polish", level: "A2" }],
+      startAvailability: "ONE_MONTH",
     });
 
     expect(upsertMock).toHaveBeenCalledWith(
@@ -162,6 +180,8 @@ describe("updateProfile", () => {
           salaryPeriod: "HOUR",
           employmentTypes: ["CONTRACT"],
           workFormats: [],
+          languages: [{ language: "Polish", level: "A2" }],
+          startAvailability: "ONE_MONTH",
         },
       }),
     );

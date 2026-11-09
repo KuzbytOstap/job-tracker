@@ -11,6 +11,8 @@ const EMPTY_PROFILE: ProfileDTO = {
   salary: { amount: null, currency: null, period: null },
   employmentTypes: [],
   workFormats: [],
+  languages: [],
+  startAvailability: null,
   coverLetterPrompt: null,
   defaultCoverLetterPrompt: "Default",
 };

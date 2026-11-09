@@ -9,9 +9,12 @@ import type {
 import {
   PROFILE_EMAIL_MAX_LENGTH,
   PROFILE_FIELD_MAX_LENGTH,
+  PROFILE_LANGUAGE_MAX_LENGTH,
+  PROFILE_LANGUAGES_MAX_COUNT,
   PROFILE_PHONE_MAX_LENGTH,
   SALARY_AMOUNT_MAX,
 } from "@/lib/profile/limits";
+import { LANGUAGE_LEVEL_VALUES, START_AVAILABILITY_VALUES } from "@/lib/profile/profile-options";
 
 export const SALARY_PERIOD_VALUES = ["HOUR", "MONTH", "YEAR"] as const satisfies readonly SalaryPeriodValue[];
 export const EMPLOYMENT_TYPE_VALUES = [
@@ -60,6 +63,15 @@ export const searchFormSchema = z
     salaryPeriod: z.enum(["", "HOUR", "MONTH", "YEAR"]),
     employmentTypes: z.array(z.enum(EMPLOYMENT_TYPE_VALUES)),
     workFormats: z.array(z.enum(WORK_FORMAT_VALUES)),
+    languages: z
+      .array(
+        z.object({
+          language: z.string().trim().min(1, "Enter a language").max(PROFILE_LANGUAGE_MAX_LENGTH, TOO_LONG),
+          level: z.enum(LANGUAGE_LEVEL_VALUES),
+        }),
+      )
+      .max(PROFILE_LANGUAGES_MAX_COUNT),
+    startAvailability: z.enum(["", ...START_AVAILABILITY_VALUES]),
   })
   .superRefine((value, context) => {
     if (value.salaryAmount !== "" && value.salaryPeriod === "") {
@@ -111,6 +123,8 @@ export function searchFormValuesFromProfile(profile: ProfileDTO): SearchFormValu
     salaryPeriod: profile.salary.period ?? "",
     employmentTypes: profile.employmentTypes,
     workFormats: profile.workFormats,
+    languages: profile.languages,
+    startAvailability: profile.startAvailability ?? "",
   };
 }
 
@@ -124,6 +138,8 @@ export function searchFormValuesToPayload(values: SearchFormValues): UpdateProfi
     },
     employmentTypes: values.employmentTypes,
     workFormats: values.workFormats,
+    languages: values.languages.map(({ language, level }) => ({ language: language.trim(), level })),
+    startAvailability: values.startAvailability === "" ? null : values.startAvailability,
   };
 }
 

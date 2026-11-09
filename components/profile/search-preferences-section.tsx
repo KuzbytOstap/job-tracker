@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
+import { Plus, X } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,14 @@ import { useT } from "@/components/i18n/i18n-provider";
 import { useUpdateProfile } from "@/hooks/use-update-profile";
 import { getApiErrorMessage } from "@/lib/i18n/api-errors";
 import type { MessageKey } from "@/lib/i18n/messages";
-import type { ProfileDTO } from "@/lib/api-types";
+import type { LanguageLevelValue, ProfileDTO, StartAvailabilityValue } from "@/lib/api-types";
+import { PROFILE_LANGUAGE_MAX_LENGTH, PROFILE_LANGUAGES_MAX_COUNT } from "@/lib/profile/limits";
+import {
+  LANGUAGE_LEVEL_VALUES,
+  LANGUAGE_SUGGESTIONS,
+  SALARY_CURRENCY_OPTIONS,
+  START_AVAILABILITY_VALUES,
+} from "@/lib/profile/profile-options";
 import {
   EMPLOYMENT_TYPE_VALUES,
   WORK_FORMAT_VALUES,
@@ -26,6 +34,18 @@ import {
 } from "@/lib/profile/profile-form";
 
 const NO_PERIOD = "NONE";
+const NO_CURRENCY = "NONE";
+const NO_START = "NONE";
+const LANGUAGE_LIST_ID = "profile-language-suggestions";
+
+const START_LABEL_KEYS: Record<StartAvailabilityValue, MessageKey> = {
+  IMMEDIATELY: "profile.search.startImmediately",
+  ONE_WEEK: "profile.search.startOneWeek",
+  TWO_WEEKS: "profile.search.startTwoWeeks",
+  ONE_MONTH: "profile.search.startOneMonth",
+  TWO_MONTHS: "profile.search.startTwoMonths",
+  THREE_MONTHS: "profile.search.startThreeMonths",
+};
 
 const PERIOD_LABEL_KEYS: Record<"HOUR" | "MONTH" | "YEAR", MessageKey> = {
   HOUR: "profile.search.periodHour",
@@ -88,8 +108,10 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
     resolver: zodResolver(searchFormSchema),
     defaultValues: searchFormValuesFromProfile(profile),
   });
-  const { register, control, handleSubmit, reset } = form;
+  const { register, control, handleSubmit, reset, watch } = form;
   const { errors, isDirty } = form.formState;
+  const languages = useFieldArray({ control, name: "languages" });
+  const currentCurrency = watch("salaryCurrency").trim().toUpperCase();
 
   useEffect(() => {
     if (!isDirty) reset(searchFormValuesFromProfile(profile));
@@ -99,6 +121,25 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
     { value: NO_PERIOD, label: t("profile.search.noPeriod") },
     ...(["HOUR", "MONTH", "YEAR"] as const).map((value) => ({ value, label: t(PERIOD_LABEL_KEYS[value]) })),
   ];
+
+  const currencyCodes: string[] = [...SALARY_CURRENCY_OPTIONS];
+  const currencyItems = [
+    { value: NO_CURRENCY, label: t("profile.search.noPeriod") },
+    ...currencyCodes.map((code) => ({ value: code, label: code })),
+    ...(currentCurrency && !currencyCodes.includes(currentCurrency)
+      ? [{ value: currentCurrency, label: t("profile.search.otherCurrency", { code: currentCurrency }) }]
+      : []),
+  ];
+
+  const startItems = [
+    { value: NO_START, label: t("profile.search.startNotSet") },
+    ...START_AVAILABILITY_VALUES.map((value) => ({ value, label: t(START_LABEL_KEYS[value]) })),
+  ];
+
+  const levelItems = LANGUAGE_LEVEL_VALUES.map((value: LanguageLevelValue) => ({
+    value,
+    label: value === "NATIVE" ? t("profile.search.levelNative") : value,
+  }));
 
   function onSubmit(values: SearchFormValues) {
     mutation.mutate(searchFormValuesToPayload(values), {
@@ -113,7 +154,7 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
   return (
     <ProfileSection title={t("profile.search.title")} description={t("profile.search.description")}>
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_6rem_10rem]">
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem_10rem]">
           <Field data-invalid={errors.salaryAmount !== undefined}>
             <FieldLabel htmlFor="profile-salaryAmount">{t("profile.search.salaryAmount")}</FieldLabel>
             <Input
@@ -130,15 +171,31 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
           </Field>
           <Field data-invalid={errors.salaryCurrency !== undefined}>
             <FieldLabel htmlFor="profile-salaryCurrency">{t("profile.search.salaryCurrency")}</FieldLabel>
-            <Input
-              id="profile-salaryCurrency"
-              type="text"
-              autoComplete="off"
-              maxLength={3}
-              placeholder="USD"
-              aria-invalid={errors.salaryCurrency !== undefined}
-              className="h-11 uppercase sm:h-9"
-              {...register("salaryCurrency")}
+            <Controller
+              control={control}
+              name="salaryCurrency"
+              render={({ field }) => (
+                <Select
+                  value={field.value.trim() === "" ? NO_CURRENCY : field.value.trim().toUpperCase()}
+                  items={currencyItems}
+                  onValueChange={(next) => field.onChange(next === NO_CURRENCY ? "" : next)}
+                >
+                  <SelectTrigger
+                    id="profile-salaryCurrency"
+                    className="h-11 w-full sm:h-9"
+                    aria-invalid={errors.salaryCurrency !== undefined}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {currencyItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             />
             <FieldError errors={[errors.salaryCurrency]} />
           </Field>
@@ -173,6 +230,111 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
             <FieldError errors={[errors.salaryPeriod]} />
           </Field>
         </div>
+
+        <Field className="sm:max-w-64">
+          <FieldLabel htmlFor="profile-startAvailability">{t("profile.search.startAvailability")}</FieldLabel>
+          <Controller
+            control={control}
+            name="startAvailability"
+            render={({ field }) => (
+              <Select
+                value={field.value === "" ? NO_START : field.value}
+                items={startItems}
+                onValueChange={(next) => field.onChange(next === NO_START ? "" : next)}
+              >
+                <SelectTrigger id="profile-startAvailability" className="h-11 w-full sm:h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {startItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+        </Field>
+
+        <FieldSet>
+          <FieldLegend variant="label">{t("profile.search.languages")}</FieldLegend>
+          <p className="text-sm text-muted-foreground">{t("profile.search.languagesHint")}</p>
+          <datalist id={LANGUAGE_LIST_ID}>
+            {LANGUAGE_SUGGESTIONS.map((language) => (
+              <option key={language} value={language} />
+            ))}
+          </datalist>
+          <div className="flex flex-col gap-3">
+            {languages.fields.map((item, index) => {
+              const languageError = errors.languages?.[index]?.language;
+              const languageName = watch(`languages.${index}.language`).trim() || t("profile.search.language");
+              return (
+                <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_7rem_auto] items-start gap-2">
+                  <Field data-invalid={languageError !== undefined}>
+                    <FieldLabel htmlFor={`profile-language-${index}`} className="sr-only">
+                      {t("profile.search.language")}
+                    </FieldLabel>
+                    <Input
+                      id={`profile-language-${index}`}
+                      type="text"
+                      autoComplete="off"
+                      list={LANGUAGE_LIST_ID}
+                      maxLength={PROFILE_LANGUAGE_MAX_LENGTH}
+                      placeholder={t("profile.search.languagePlaceholder")}
+                      aria-invalid={languageError !== undefined}
+                      className="h-11 sm:h-9"
+                      {...register(`languages.${index}.language`)}
+                    />
+                    <FieldError errors={[languageError]} />
+                  </Field>
+                  <Controller
+                    control={control}
+                    name={`languages.${index}.level`}
+                    render={({ field }) => (
+                      <Select value={field.value} items={levelItems} onValueChange={field.onChange}>
+                        <SelectTrigger
+                          className="h-11 w-full sm:h-9"
+                          aria-label={`${t("profile.search.level")}: ${languageName}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {levelItems.map((level) => (
+                            <SelectItem key={level.value} value={level.value}>
+                              {level.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 sm:size-9"
+                    aria-label={t("profile.search.removeLanguage", { language: languageName })}
+                    onClick={() => languages.remove(index)}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={languages.fields.length >= PROFILE_LANGUAGES_MAX_COUNT}
+            onClick={() => languages.append({ language: "", level: "B2" })}
+          >
+            <Plus aria-hidden="true" />
+            {t("profile.search.addLanguage")}
+          </Button>
+        </FieldSet>
 
         <div className="grid gap-6 sm:grid-cols-2">
           <Controller

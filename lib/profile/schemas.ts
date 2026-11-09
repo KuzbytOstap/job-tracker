@@ -9,9 +9,12 @@ import {
   CV_TEXT_MAX_LENGTH,
   PROFILE_EMAIL_MAX_LENGTH,
   PROFILE_FIELD_MAX_LENGTH,
+  PROFILE_LANGUAGE_MAX_LENGTH,
+  PROFILE_LANGUAGES_MAX_COUNT,
   PROFILE_PHONE_MAX_LENGTH,
   SALARY_AMOUNT_MAX,
 } from "@/lib/profile/limits";
+import { LANGUAGE_LEVEL_VALUES, START_AVAILABILITY_VALUES } from "@/lib/profile/profile-options";
 
 const SALARY_PERIODS = ["HOUR", "MONTH", "YEAR"] as const;
 const EMPLOYMENT_TYPES = ["FULL_TIME", "PART_TIME", "CONTRACT"] as const;
@@ -29,6 +32,16 @@ function uniqueList<T extends readonly [string, ...string[]]>(values: T) {
     .max(values.length)
     .transform((list) => [...new Set(list)])
     .optional();
+}
+
+function uniqueLanguages<T extends { language: string }>(list: T[]): T[] {
+  const seen = new Set<string>();
+  return list.filter((item) => {
+    const key = item.language.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 const contactEmail = z
@@ -79,6 +92,19 @@ export const updateProfileSchema = z
     salary: salarySchema.optional(),
     employmentTypes: uniqueList(EMPLOYMENT_TYPES),
     workFormats: uniqueList(WORK_FORMATS),
+    languages: z
+      .array(
+        z
+          .object({
+            language: z.string().trim().min(1).max(PROFILE_LANGUAGE_MAX_LENGTH),
+            level: z.enum(LANGUAGE_LEVEL_VALUES),
+          })
+          .strict(),
+      )
+      .max(PROFILE_LANGUAGES_MAX_COUNT)
+      .transform(uniqueLanguages)
+      .optional(),
+    startAvailability: z.enum(START_AVAILABILITY_VALUES).nullable().optional(),
     coverLetterPrompt: nullableText(COVER_LETTER_PROMPT_MAX_LENGTH),
   })
   .strict();

@@ -92,6 +92,15 @@ enum WorkFormat {
   HYBRID
 }
 
+enum StartAvailability {
+  IMMEDIATELY
+  ONE_WEEK
+  TWO_WEEKS
+  ONE_MONTH
+  TWO_MONTHS
+  THREE_MONTHS
+}
+
 enum ProfileContextWeight {
   COVERED
   SUBSTANTIAL
@@ -330,6 +339,8 @@ model UserProfile {
   salaryPeriod      SalaryPeriod?
   employmentTypes   EmploymentType[] @default([])
   workFormats       WorkFormat[]     @default([])
+  languages         Json             @default("[]")
+  startAvailability StartAvailability?
   coverLetterPrompt String?
   cvHintSnoozedAt   DateTime?
   createdAt         DateTime         @default(now())

@@ -1,7 +1,15 @@
-import type { EmploymentType, Prisma, SalaryPeriod, WorkFormat } from "@/app/generated/prisma/client";
+import { z } from "zod";
+import type {
+  EmploymentType,
+  Prisma,
+  SalaryPeriod,
+  StartAvailability,
+  WorkFormat,
+} from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import type { ProfileDTO } from "@/lib/api-types";
+import type { ProfileDTO, ProfileLanguageDTO } from "@/lib/api-types";
 import { DEFAULT_COVER_LETTER_PROMPT } from "@/lib/profile/default-cover-letter-prompt";
+import { LANGUAGE_LEVEL_VALUES } from "@/lib/profile/profile-options";
 import type { UpdateProfileInput } from "@/lib/profile/schemas";
 
 const PROFILE_SELECT = {
@@ -19,8 +27,12 @@ const PROFILE_SELECT = {
   salaryPeriod: true,
   employmentTypes: true,
   workFormats: true,
+  languages: true,
+  startAvailability: true,
   coverLetterPrompt: true,
 } as const;
+
+const storedLanguagesSchema = z.array(z.object({ language: z.string(), level: z.enum(LANGUAGE_LEVEL_VALUES) }));
 
 type ProfileRow = Prisma.UserProfileGetPayload<{ select: typeof PROFILE_SELECT }>;
 
@@ -39,8 +51,15 @@ type ProfileColumns = Partial<{
   salaryPeriod: SalaryPeriod | null;
   employmentTypes: EmploymentType[];
   workFormats: WorkFormat[];
+  languages: ProfileLanguageDTO[];
+  startAvailability: StartAvailability | null;
   coverLetterPrompt: string | null;
 }>;
+
+function readLanguages(value: Prisma.JsonValue | undefined): ProfileLanguageDTO[] {
+  const parsed = storedLanguagesSchema.safeParse(value);
+  return parsed.success ? parsed.data.map(({ language, level }) => ({ language, level })) : [];
+}
 
 function toProfileDTO(row: ProfileRow | null): ProfileDTO {
   return {
@@ -62,6 +81,8 @@ function toProfileDTO(row: ProfileRow | null): ProfileDTO {
     },
     employmentTypes: row?.employmentTypes ?? [],
     workFormats: row?.workFormats ?? [],
+    languages: readLanguages(row?.languages),
+    startAvailability: row?.startAvailability ?? null,
     coverLetterPrompt: row?.coverLetterPrompt ?? null,
     defaultCoverLetterPrompt: DEFAULT_COVER_LETTER_PROMPT,
   };
@@ -88,6 +109,8 @@ function toColumns(input: UpdateProfileInput): ProfileColumns {
   assign(columns, "salaryPeriod", input.salary?.period);
   assign(columns, "employmentTypes", input.employmentTypes);
   assign(columns, "workFormats", input.workFormats);
+  assign(columns, "languages", input.languages);
+  assign(columns, "startAvailability", input.startAvailability);
   assign(columns, "coverLetterPrompt", input.coverLetterPrompt);
 
   return columns;

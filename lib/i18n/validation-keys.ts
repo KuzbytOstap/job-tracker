@@ -17,6 +17,7 @@ const VALIDATION_MESSAGE_KEYS: Record<string, MessageKey> = {
   "Use a 3 letter currency code": "profile.validation.invalidCurrency",
   "Choose the pay period": "profile.validation.periodRequired",
   "Text is too long": "profile.validation.tooLong",
+  "Enter a language": "profile.validation.languageRequired",
 };
 
 const PLATFORM_NAME_TOO_LONG = /^Platform name must be at most (\d+) characters$/;

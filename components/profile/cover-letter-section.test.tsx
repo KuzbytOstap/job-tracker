@@ -37,6 +37,8 @@ function profile(overrides: Partial<ProfileDTO> = {}): ProfileDTO {
     salary: { amount: null, currency: null, period: null },
     employmentTypes: [],
     workFormats: [],
+    languages: [],
+    startAvailability: null,
     coverLetterPrompt: null,
     defaultCoverLetterPrompt: DEFAULT_PROMPT,
     ...overrides,
