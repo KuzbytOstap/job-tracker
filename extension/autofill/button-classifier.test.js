@@ -35,6 +35,12 @@ describe("classifyButton final submit", () => {
     expect(classifyButton(button({ text: "Отправить" }))).toBe("submit");
   });
 
+  it("never treats file picker and delete buttons as submit", () => {
+    expect(classifyButton(button({ text: "Choose File", ...IN_FORM }))).toBe("other");
+    expect(classifyButton(button({ text: "Delete uploaded file", ...IN_FORM }))).toBe("other");
+    expect(classifyButton(button({ text: "Apply now", ...IN_FORM }))).toBe("submit");
+  });
+
   it("treats an unnamed submit button inside a form as submit", () => {
     expect(classifyButton(button({ text: "", ...IN_FORM }))).toBe("submit");
   });
@@ -75,6 +81,17 @@ describe("classifyButton opening the form", () => {
 
   it("opens with Apply Now outside a form when there is no application form", () => {
     expect(classifyButton(button({ text: "Apply Now" }))).toBe("open");
+  });
+
+  it("opens with the Indeed company site buttons", () => {
+    expect(classifyButton(button({ text: "Заявка на сайті компанії", type: "" }))).toBe("open");
+    expect(classifyButton(button({ text: "Aplikuj na stronie firmy", type: "" }))).toBe("open");
+    expect(classifyButton(button({ text: "Подати заявку", type: "" }))).toBe("open");
+  });
+
+  it("never opens with the Indeed Not Interested button", () => {
+    expect(classifyButton(button({ text: "Not Interested, Senior React Native Engineer" }))).toBe("other");
+    expect(classifyButton(button({ text: "Не цікавить" }))).toBe("other");
   });
 
   it("opens with the Zoho I'm interested button", () => {

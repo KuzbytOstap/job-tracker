@@ -57,6 +57,23 @@ describe("classifyField by attributes", () => {
     expect(kindOf({ autocomplete: "country-name" })).toBe("country");
   });
 
+  it("recognizes a salary expectations textarea", () => {
+    expect(classifyField(field({ tag: "textarea", type: "textarea", label: "Salary expectations" }))).toEqual({
+      kind: "salary",
+      confidence: "high",
+    });
+  });
+
+  it("lets a first or last name label override a generic name autocomplete", () => {
+    expect(classifyField(field({ autocomplete: "name", name: "name-2", label: "Surname *" }))).toEqual({
+      kind: "lastName",
+      confidence: "high",
+    });
+    expect(kindOf({ autocomplete: "name", name: "name-1", label: "Name *" })).toBe("fullName");
+    expect(kindOf({ autocomplete: "name", label: "Ім'я та прізвище" })).toBe("fullName");
+    expect(kindOf({ autocomplete: "name", label: "First name" })).toBe("firstName");
+  });
+
   it("recognizes common name attributes", () => {
     expect(classifyField(field({ name: "email" }))).toEqual({ kind: "email", confidence: "high" });
     expect(kindOf({ name: "first_name" })).toBe("firstName");

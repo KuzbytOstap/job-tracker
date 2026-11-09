@@ -22,6 +22,7 @@ export function buildFillPlan({ scan, values, letter, cvChosen }) {
   const skip = (field, reason) => skipped.push({ id: field.id, kind: field.kind, reason });
   const allFields = scan?.fields ?? [];
   const cvAlreadyAttached = allFields.some((field) => field.kind === "cv" && field.filled);
+  const hasLastNameField = allFields.some((field) => field.kind === "lastName");
   const cvFields = [];
   let letterPlaced = false;
 
@@ -48,7 +49,8 @@ export function buildFillPlan({ scan, values, letter, cvChosen }) {
       }
       continue;
     }
-    const value = valueForField(field.kind, descriptorFor(field), values);
+    const kind = field.kind === "fullName" && hasLastNameField ? "firstName" : field.kind;
+    const value = valueForField(kind, descriptorFor(field), values);
     if (value === null) skip(field, "no_value");
     else fields.push({ id: field.id, value });
   }

@@ -142,9 +142,10 @@ const INPUT_KINDS = new Set([
   "salary",
 ]);
 const NUMBER_KINDS = new Set(["phone", "postalCode", "salary"]);
-const TEXTAREA_KINDS = new Set(["coverLetter", "street"]);
+const TEXTAREA_KINDS = new Set(["coverLetter", "street", "salary"]);
 const SELECT_KINDS = new Set(["country", "region", "city"]);
 const NO_KINDS = new Set();
+const NAME_PART_KINDS = new Set(["firstName", "lastName"]);
 
 const MAX_LABEL_CHARS = 80;
 const CONFIDENT_LABEL_CHARS = 40;
@@ -218,6 +219,14 @@ function matchText(text, allowed) {
   return null;
 }
 
+function nameFromAutocomplete(d, allowed) {
+  for (const text of textSources(d)) {
+    const match = matchText(text, allowed);
+    if (match && NAME_PART_KINDS.has(match.kind)) return { kind: match.kind, confidence: "high" };
+  }
+  return { kind: "fullName", confidence: "high" };
+}
+
 function classifyFile(d, names) {
   for (const text of [d.label, d.ariaLabel, d.placeholder, d.nearText].map(normalizeText)) {
     if (!text) continue;
@@ -247,7 +256,9 @@ export function classifyField(d) {
   if (isUnrelated(d, names)) return OTHER;
 
   const fromAutocomplete = AUTOCOMPLETE_KINDS[autocompleteToken(d.autocomplete)];
-  if (fromAutocomplete && allowed.has(fromAutocomplete)) return { kind: fromAutocomplete, confidence: "high" };
+  if (fromAutocomplete && allowed.has(fromAutocomplete)) {
+    return fromAutocomplete === "fullName" ? nameFromAutocomplete(d, allowed) : { kind: fromAutocomplete, confidence: "high" };
+  }
   if (type === "email") return { kind: "email", confidence: "high" };
   if (type === "tel") return { kind: "phone", confidence: "high" };
 

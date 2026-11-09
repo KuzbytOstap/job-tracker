@@ -54,6 +54,14 @@ describe("buildFillPlan fields", () => {
     expect(result.skipped).toEqual([]);
   });
 
+  it("puts only the first name into a Name field that sits next to a Surname field", () => {
+    const result = plan({ fields: [field("f1", "fullName"), field("f2", "lastName")] });
+    expect(result.fields).toEqual([
+      { id: "f1", value: "Ostap" },
+      { id: "f2", value: "Shevchenko" },
+    ]);
+  });
+
   it("never touches fields that are already filled", () => {
     const result = plan({ fields: [field("f1", "email", { filled: true }), field("f2", "coverLetter", { filled: true })] });
     expect(result.fields).toEqual([]);
