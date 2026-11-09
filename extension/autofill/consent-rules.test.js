@@ -40,6 +40,31 @@ describe("classifyConsent warns about consents beyond this application", () => {
     ).toEqual({ decision: "warn", reason: "future_use" });
   });
 
+  it("ticks the required Software Mansion recruitment consent and warns when it is optional", () => {
+    const text =
+      "Can we process your personal data for the purpose of recruitment process? * I confirm that I have got acquainted with the Privacy Policy. I allow Software Mansion to perform the following actions regarding my personal data, in order to conduct permanent recruitment of employees: storing my personal data for a period of 60 months.";
+    expect(classifyConsent({ text, required: true })).toEqual({ decision: "tick", reason: "standard" });
+    expect(classifyConsent({ text, required: false })).toEqual({ decision: "warn", reason: "future_use" });
+  });
+
+  it("ticks a required short recruitment question without agreement words", () => {
+    expect(
+      classifyConsent({
+        text: "Can we process your personal data for the purpose of recruitment process? *",
+        required: true,
+      }),
+    ).toEqual({ decision: "tick", reason: "standard" });
+  });
+
+  it("still warns about marketing inside a required recruitment consent", () => {
+    expect(
+      classifyConsent({
+        text: "I agree to the processing of my personal data for recruitment and to receive the newsletter",
+        required: true,
+      }),
+    ).toEqual({ decision: "warn", reason: "marketing" });
+  });
+
   it("warns about newsletters", () => {
     expect(classifyConsent({ text: "Subscribe to our newsletter", required: false })).toEqual({
       decision: "warn",

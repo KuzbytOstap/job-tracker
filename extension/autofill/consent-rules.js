@@ -3,6 +3,7 @@ const BEYOND_SCOPE_RULES = [
     "future_use",
     [
       /future/,
+      /permanent recruitment/,
       /other (vacanc|position|job|role|opening|opportunit)/,
       /talent (pool|community|network)/,
       /candidate (database|pool)/,
@@ -110,6 +111,20 @@ const STANDARD = [
   /связаться со мной по/,
 ];
 
+const RECRUITMENT = [
+  /recruit/,
+  /hiring process/,
+  /application process/,
+  /rekrutac/,
+  /рекрут/,
+  /підбор\S* персонал/,
+  /відбор/,
+  /працевлаштуван/,
+  /подбор\S* персонал/,
+  /отбор/,
+  /трудоустройств/,
+];
+
 const SHORT_LABEL_CHARS = 60;
 
 function normalize(text) {
@@ -129,11 +144,17 @@ export function classifyConsent({ text, required }) {
   const normalized = normalize(text);
   if (!normalized) return { decision: "skip", reason: "empty" };
   const agrees = matchesAny(normalized, AGREEMENT);
-  if (!agrees && matchesAny(normalized, INFORMATIONAL)) return { decision: "skip", reason: "informational" };
+  const standard = matchesAny(normalized, STANDARD);
+  const requiredForRecruitment = Boolean(required) && standard && matchesAny(normalized, RECRUITMENT);
+  if (!agrees && !requiredForRecruitment && matchesAny(normalized, INFORMATIONAL)) {
+    return { decision: "skip", reason: "informational" };
+  }
   for (const [reason, patterns] of BEYOND_SCOPE_RULES) {
+    if (reason === "future_use" && requiredForRecruitment) continue;
     if (matchesAny(normalized, patterns)) return { decision: "warn", reason };
   }
-  if (matchesAny(normalized, STANDARD) && (agrees || normalized.length <= SHORT_LABEL_CHARS)) {
+  if (requiredForRecruitment) return { decision: "tick", reason: "standard" };
+  if (standard && (agrees || normalized.length <= SHORT_LABEL_CHARS)) {
     return { decision: "tick", reason: "standard" };
   }
   return { decision: "warn", reason: required ? "unclear_required" : "unclear" };

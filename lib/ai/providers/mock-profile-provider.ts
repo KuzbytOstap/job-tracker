@@ -10,6 +10,8 @@ import {
   type CvSuggestionsResult,
   type FitAnalysisInput,
   type FitAnalysisResult,
+  type FormAnswersInput,
+  type FormAnswersResult,
   type ProfileAiOperation,
   type ProfileAiProvider,
 } from "@/lib/ai/profile-provider";
@@ -123,6 +125,28 @@ export class MockProfileAiProvider implements ProfileAiProvider {
             reason: "Both required technologies are confirmed by the CV.",
           },
         ],
+      };
+    },
+  );
+
+  readonly answerFormQuestions: ProfileAiOperation<FormAnswersInput, FormAnswersResult> = mockOperation(
+    4_000,
+    (input: FormAnswersInput): FormAnswersResult => {
+      failIfMarked(input.vacancyText, input.cvText);
+      return {
+        answers: input.questions.map((question) => {
+          if (question.options.length > 0) {
+            return { id: question.id, answer: question.options[0], basis: "Mock: first option.", confidence: "high" };
+          }
+          if (question.type === "number") {
+            return { id: question.id, answer: "3", basis: "Mock: fixed number.", confidence: "high" };
+          }
+          if (question.type === "url") {
+            return { id: question.id, answer: null, basis: null, confidence: "low" };
+          }
+          return { id: question.id, answer: "Mock answer from the CV.", basis: "Mock: fixed text.", confidence: "high" };
+        }),
+        mismatches: [],
       };
     },
   );

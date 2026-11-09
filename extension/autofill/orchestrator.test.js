@@ -331,6 +331,134 @@ describe("orchestrator messages", () => {
     expect(harness.fetchPaths()).not.toContain("POST /api/applications/from-page");
   });
 
+  function questionsScan() {
+    return scanOf({
+      hasApplicationForm: true,
+      fields: [
+        { id: "f1", kind: "fullName", confidence: "high", label: "Full name", type: "text", required: true, filled: false },
+        {
+          id: "q1",
+          kind: "other",
+          confidence: "low",
+          label: "Level of spoken and written English",
+          type: "radio",
+          required: true,
+          filled: false,
+          options: ["B2", "C1"],
+          maxLength: 0,
+        },
+        {
+          id: "q2",
+          kind: "other",
+          confidence: "low",
+          label: "When can you start?",
+          type: "textarea",
+          required: false,
+          filled: false,
+          options: [],
+          maxLength: 500,
+        },
+        { id: "q3", kind: "other", confidence: "low", label: "Upload photo", type: "file", required: false, filled: false },
+      ],
+    });
+  }
+
+  it("answers employer questions with AI and fills only confident answers", async () => {
+    let asked = null;
+    const harness = setup({
+      url: "https://jobs.swmansion.com/o/software-engineer/c/new",
+      scans: [questionsScan()],
+      routes: {
+        "GET /api/profile": PROFILE,
+        "POST /api/profile/form-answers": (body) => {
+          asked = body;
+          return {
+            status: "ok",
+            answers: [
+              { id: "q1", answer: "C1", basis: "CV languages", confidence: "medium" },
+              { id: "q2", answer: "In two weeks", basis: "Context note", confidence: "low" },
+            ],
+            mismatches: ["The office needs 3 days a week, but your profile allows remote only."],
+          };
+        },
+      },
+    });
+
+    await harness.send({
+      type: "JT_RUN_START",
+      tabId: harness.tabId,
+      mode: "fill",
+      cvId: null,
+      answerQuestions: true,
+      answerHint: "Check it",
+      language: "uk",
+      noticeLabels: { title: "Check the profile", close: "Close" },
+    });
+    const state = await harness.finished();
+
+    expect(asked.questions).toEqual([
+      {
+        id: "q1",
+        label: "Level of spoken and written English",
+        type: "radio",
+        options: ["B2", "C1"],
+        maxLength: null,
+        required: true,
+      },
+      { id: "q2", label: "When can you start?", type: "textarea", options: [], maxLength: 500, required: false },
+    ]);
+    expect(asked.applicationId).toBeUndefined();
+    expect(asked.language).toBe("uk");
+    expect(asked.sourceHost).toBeUndefined();
+    expect(harness.sent.find((message) => message.type === "JT_NOTICE")).toEqual({
+      type: "JT_NOTICE",
+      title: "Check the profile",
+      close: "Close",
+      items: ["The office needs 3 days a week, but your profile allows remote only."],
+    });
+    expect(state.report.mismatches).toEqual(["The office needs 3 days a week, but your profile allows remote only."]);
+    const fills = harness.sent.filter((message) => message.type === "JT_FILL");
+    expect(fills[1]).toEqual({
+      type: "JT_FILL",
+      fields: [{ id: "q1", value: "C1", ai: true, hint: "Check it\nCV languages" }],
+      ticks: [],
+      files: [],
+    });
+    expect(state.report).toMatchObject({ answers: "answered", answeredCount: 1, filledCount: 2 });
+    expect(state.report.skipped.map((entry) => entry.label)).toEqual(["When can you start?"]);
+  });
+
+  it("reports the AI answers limit and keeps the questions for the user", async () => {
+    const harness = setup({
+      url: "https://jobs.swmansion.com/o/software-engineer/c/new",
+      scans: [questionsScan()],
+      routes: {
+        "GET /api/profile": PROFILE,
+        "POST /api/profile/form-answers": { status: "skipped", reason: "FORM_ANSWERS_LIMIT_REACHED" },
+      },
+    });
+
+    await harness.send({ type: "JT_RUN_START", tabId: harness.tabId, mode: "fill", cvId: null, answerQuestions: true });
+    const state = await harness.finished();
+
+    expect(state.report).toMatchObject({ answers: "limit", answeredCount: 0, filledCount: 1 });
+    expect(harness.sent.filter((message) => message.type === "JT_FILL")).toHaveLength(1);
+  });
+
+  it("never asks for AI answers when the toggle is off", async () => {
+    const harness = setup({
+      url: "https://jobs.swmansion.com/o/software-engineer/c/new",
+      scans: [questionsScan()],
+      routes: { "GET /api/profile": PROFILE },
+    });
+
+    await harness.send({ type: "JT_RUN_START", tabId: harness.tabId, mode: "fill", cvId: null });
+    const state = await harness.finished();
+
+    expect(harness.fetchPaths()).not.toContain("POST /api/profile/form-answers");
+    expect(state.report.answers).toBe("off");
+  });
+
   it("saves before writing the letter and stores the letter on the new application", async () => {
     const harness = setup({
       url: "https://www.binariks.com/careers/frontend/",
@@ -470,11 +598,59 @@ describe("orchestrator messages", () => {
     expect(harness.chromeStub.action.setBadgeText).toHaveBeenCalledWith({ tabId: 999, text: "→" });
 
     const handoff = harness.session.get("jt-handoff");
-    expect(handoff).toMatchObject({ sourceTabId: harness.tabId, cvId: "cv1", applicationId: null });
+    expect(handoff).toMatchObject({
+      sourceTabId: harness.tabId,
+      cvId: "cv1",
+      applicationId: null,
+      sourceHost: "jobs.dou.ua",
+    });
     expect(handoff.vacancyText).toContain("Senior Frontend Engineer");
+    expect(handoff.capture).toMatchObject({ url: "https://jobs.dou.ua/companies/binariks/vacancies/1/", pageText: VACANCY });
 
     const probe = await harness.send({ type: "JT_PROBE", tabId: 999 });
     expect(probe.handoff).toMatchObject({ sourceTabId: harness.tabId });
+  });
+
+  it("saves a handed off application from the vacancy page capture, not the apply page", async () => {
+    const capture = {
+      url: "https://ua.indeed.com/viewjob?jk=1",
+      title: "Mobile Developer",
+      siteName: "",
+      description: "",
+      pageText: VACANCY,
+      jsonLd: [],
+    };
+    let posted = null;
+    const harness = setup({
+      url: "https://smartapply.indeed.com/beta/indeedapply/form/resume-selection",
+      scans: [scanOf({ pageText: "Додайте резюме" })],
+      routes: {
+        "GET /api/profile": PROFILE,
+        "POST /api/applications/from-page": (body) => {
+          posted = body;
+          return { status: "created", application: APPLICATION, extraction: "ai", fallbackReason: null };
+        },
+      },
+    });
+    harness.session.set("jt-handoff", {
+      sourceTabId: 1,
+      vacancyText: VACANCY,
+      title: "Mobile Developer",
+      applicationId: null,
+      company: null,
+      position: null,
+      cvId: null,
+      capture,
+      createdAt: Date.now(),
+    });
+    harness.session.set("jt-handoff-target", harness.tabId);
+
+    await harness.send({ type: "JT_RUN_START", tabId: harness.tabId, mode: "fill_and_save", cvId: null });
+    const state = await harness.finished();
+
+    expect(posted).toEqual(capture);
+    expect(state.report.save).toBe("saved");
+    expect(state.applicationId).toBe("app1");
   });
 
   it("stops without filling when a step leads to another site", async () => {

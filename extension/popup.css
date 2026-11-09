@@ -662,6 +662,28 @@ p {
   overflow-wrap: anywhere;
 }
 
+.summary-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+
+.summary-alerts-title {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.summary-alerts-list {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 .letter summary {
   color: var(--muted);
   font-size: 13px;
@@ -720,6 +742,23 @@ p {
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand-a);
 }
 
 .select {

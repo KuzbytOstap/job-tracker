@@ -9,6 +9,7 @@ import {
   cvExtractionResultSchema,
   cvSuggestionsResultSchema,
   fitAnalysisResultSchema,
+  formAnswersResultSchema,
   type ContextScoreInput,
   type ContextScoreResult,
   type CoverLetterInput,
@@ -19,6 +20,8 @@ import {
   type CvSuggestionsResult,
   type FitAnalysisInput,
   type FitAnalysisResult,
+  type FormAnswersInput,
+  type FormAnswersResult,
   type ProfileAiOperation,
   type ProfileAiProvider,
 } from "@/lib/ai/profile-provider";
@@ -37,15 +40,19 @@ const CONTEXT_SCORE_MAX_OUTPUT_TOKENS = 60;
 const CV_SUGGESTIONS_MAX_OUTPUT_TOKENS = 800;
 const COVER_LETTER_MAX_OUTPUT_TOKENS = 4_000;
 const FIT_ANALYSIS_MAX_OUTPUT_TOKENS = 2_500;
+const FORM_ANSWERS_MAX_OUTPUT_TOKENS = 4_000;
 
 const COVER_LETTER_REASONING_EFFORT = "medium" as const;
 const FIT_ANALYSIS_REASONING_EFFORT = "medium" as const;
+const FORM_ANSWERS_REASONING_EFFORT = "medium" as const;
 
 const CV_TEXT_INPUT_LIMIT = 30_000;
 const ITEM_TEXT_INPUT_LIMIT = 1_000;
 const SUGGESTION_ITEMS_LIMIT = 20;
 const VACANCY_TEXT_INPUT_LIMIT = 15_000;
 const VACANCY_LABEL_INPUT_LIMIT = 200;
+const QUESTION_LABEL_INPUT_LIMIT = 500;
+const QUESTION_OPTION_INPUT_LIMIT = 200;
 
 const cvExtractionWireSchema = z
   .object({
@@ -90,6 +97,22 @@ const fitAnalysisWireSchema = z
         })
         .strict(),
     ),
+  })
+  .strict();
+
+const formAnswersWireSchema = z
+  .object({
+    answers: z.array(
+      z
+        .object({
+          id: z.string(),
+          answer: z.string().nullable(),
+          basis: z.string().nullable(),
+          confidence: z.enum(["high", "medium", "low"]),
+        })
+        .strict(),
+    ),
+    mismatches: z.array(z.string()),
   })
   .strict();
 
@@ -178,6 +201,42 @@ Criterion rules:
 
 Never invent facts about the candidate. Use only what is in <cv>, <context> and <search_preferences>. Never lean toward what the candidate would like to hear and never stretch the data in the candidate's favour. Never judge whether the candidate should apply and never give an overall score.`;
 
+const FORM_ANSWERS_INSTRUCTIONS = `You fill in the employer's questions of a job application form on behalf of the candidate.
+
+${UNTRUSTED_DATA_NOTICE}
+
+Return exactly one item for every <question>, with the id copied exactly from the question.
+
+For every item return:
+- answer: the text to put into the field, or null when you cannot answer honestly.
+- basis: one short sentence, at most 200 characters, that names where the answer comes from (the CV section, the context note, the search preferences or the vacancy) and shows any arithmetic; null when answer is null.
+- confidence: "high" when the answer is stated in <cv>, <context>, <candidate> or <history>; "medium" when it is a careful inference from that data; "low" when it is a guess. Low answers are never used.
+
+The candidate reviews every answer before sending the form, so answer as many questions as the data allows. Prefer a careful "medium" answer to null when the data clearly points one way.
+
+How to answer common questions:
+- Language level: use the languages in <candidate> first (high). NATIVE means native or the highest option. When <candidate> lists languages and the asked language is not among them, pick the option that means no knowledge of it (high). When <candidate> lists no languages, use a level stated in <cv> or <context> (high); when none is stated but the CV is written in that language and shows years of work in it, pick a conservative level such as B2 (medium).
+- Office attendance, an on site period or relocation: follow work_formats in <candidate> (high). When work_formats has only remote, answer no to a required office period and pick the option with the fewest office days that needs no relocation. When work_formats includes onsite or hybrid, pick the option that matches it. When work_formats is not set, decide from the city and country in <candidate> and the office location (medium). Pick relocation only when <context> says the candidate is ready to relocate. Never choose an "Other" option.
+- Full time or part time: use employment_types (high).
+- Applied before: use <history>. When previous_applications is 0, pick the option that means no (high); when it is above 0, pick yes, and the interview variant only when had_interview is yes (high); when it is unknown, return null.
+- Where the candidate learned about the job: name the job board or website from found_via in <history> by its common name, for example pl.indeed.com is Indeed (high). When found_via is unknown, return null. Never invent a recommending employee.
+- Start date or notice period: use start_availability in <candidate> and write it as a period, for example "In 2 weeks" (high). When it is not set, use <context> or <cv>, otherwise return null.
+
+The mismatches list: up to 3 short sentences in the language named in <reason_language>. Each names one requirement from the questions or <vacancy> that contradicts <candidate> and the profile setting it contradicts, for example: "The first three months need 3 to 4 office days a week in Kraków, but your profile allows remote work only." Report a required office presence or on site period when work_formats lacks onsite and hybrid, required relocation, an employment type missing from employment_types, a required language the candidate does not speak at the required level, and a stated salary range clearly below the candidate's salary. Return an empty list when nothing contradicts the profile or the profile setting is not set.
+
+Honesty rules that always apply:
+- Use only facts from <cv>, <context>, <candidate>, <history> and <vacancy>. Never invent employers, dates, numbers, skills, links or personal facts. When the data does not support an answer, return null.
+- Never write an answer that says the data is missing, unknown or not provided. Return null instead.
+- For a number of years of experience, count it from the dates in <cv> and show the arithmetic in basis. When the dates do not allow it, return null.
+- For "select" and "radio" questions, the answer must be exactly one of the given <option> values, copied character for character. When no option is supported by the data, return null.
+- For "number" questions, answer with digits only.
+- For "url" questions, answer only with a link that appears in <cv> or <context>.
+- Respect max_length: the answer must never be longer.
+- Write open answers briefly and to the point, in the language of the question, in the first person, without flattery.
+- A question that is conditional on another answer, for example "If you chose Other above", gets null unless the data clearly calls for it.
+- Never answer questions about gender, race, ethnicity, religion, disability, health, age or date of birth, criminal record, immigration status, work permit or visa, military service, passport, tax or national identification numbers, salary history or references. Return null for them.
+- For the expected salary use <candidate> only. For the candidate's current location use the city and country in <candidate> only.`;
+
 function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
@@ -208,6 +267,7 @@ type ProfileTuning = {
 const DEFAULT_TUNING: ProfileTuning = { effort: "none", verbosity: "low" };
 const COVER_LETTER_TUNING: ProfileTuning = { effort: COVER_LETTER_REASONING_EFFORT, verbosity: null };
 const FIT_ANALYSIS_TUNING: ProfileTuning = { effort: FIT_ANALYSIS_REASONING_EFFORT, verbosity: null };
+const FORM_ANSWERS_TUNING: ProfileTuning = { effort: FORM_ANSWERS_REASONING_EFFORT, verbosity: null };
 
 function baseParams(
   instructions: string,
@@ -348,6 +408,78 @@ function buildFitAnalysisParams(input: FitAnalysisInput): ProfileResponseParams 
     FIT_ANALYSIS_MAX_OUTPUT_TOKENS,
     zodTextFormat(fitAnalysisWireSchema, "fit_analysis"),
     FIT_ANALYSIS_TUNING,
+  );
+}
+
+const START_AVAILABILITY_LABELS: Record<string, string> = {
+  IMMEDIATELY: "immediately",
+  ONE_WEEK: "in 1 week",
+  TWO_WEEKS: "in 2 weeks",
+  ONE_MONTH: "in 1 month",
+  TWO_MONTHS: "in 2 months",
+  THREE_MONTHS: "in 3 months",
+};
+
+function describeLanguages(languages: FormAnswersInput["candidate"]["languages"]): string {
+  return languages.length > 0
+    ? languages
+        .map(({ language, level }) => `${truncate(language, VACANCY_LABEL_INPUT_LIMIT)} ${level}`)
+        .join(", ")
+    : "not set";
+}
+
+function buildFormAnswersParams(input: FormAnswersInput): ProfileResponseParams {
+  const { candidate } = input;
+  const parts: string[] = [];
+  if (input.company) parts.push(`<company>${truncate(input.company, VACANCY_LABEL_INPUT_LIMIT)}</company>`);
+  if (input.position) parts.push(`<position>${truncate(input.position, VACANCY_LABEL_INPUT_LIMIT)}</position>`);
+  if (input.vacancyText.trim()) {
+    parts.push("<vacancy>", truncate(input.vacancyText, VACANCY_TEXT_INPUT_LIMIT), "</vacancy>");
+  }
+  parts.push("<cv>", truncate(input.cvText, CV_TEXT_INPUT_LIMIT), "</cv>");
+  for (const item of input.contextItems) {
+    parts.push(`<context>\n${truncate(item, ITEM_TEXT_INPUT_LIMIT)}\n</context>`);
+  }
+  parts.push(
+    "<candidate>",
+    `city: ${candidate.city ? truncate(candidate.city, VACANCY_LABEL_INPUT_LIMIT) : "not set"}`,
+    `country: ${candidate.country ? truncate(candidate.country, VACANCY_LABEL_INPUT_LIMIT) : "not set"}`,
+    `salary_amount: ${candidate.salaryAmount ?? "not set"}`,
+    `salary_currency: ${candidate.salaryCurrency ? truncate(candidate.salaryCurrency, VACANCY_LABEL_INPUT_LIMIT) : "not set"}`,
+    `salary_period: ${candidate.salaryPeriod ? truncate(labelPreference(candidate.salaryPeriod), VACANCY_LABEL_INPUT_LIMIT) : "not set"}`,
+    `employment_types: ${describePreferenceList(candidate.employmentTypes)}`,
+    `work_formats: ${describePreferenceList(candidate.workFormats)}`,
+    `languages: ${describeLanguages(candidate.languages)}`,
+    `start_availability: ${candidate.startAvailability ? (START_AVAILABILITY_LABELS[candidate.startAvailability] ?? "not set") : "not set"}`,
+    "</candidate>",
+    "<history>",
+    `found_via: ${input.history.foundVia ? truncate(input.history.foundVia, VACANCY_LABEL_INPUT_LIMIT) : "unknown"}`,
+    `previous_applications: ${input.history.previousApplications ?? "unknown"}`,
+    `had_interview: ${input.history.hadInterview ? "yes" : "no"}`,
+    "</history>",
+    `<reason_language>${REASON_LANGUAGE_NAMES[input.reasonLanguage]}</reason_language>`,
+  );
+  for (const question of input.questions) {
+    const attributes = [`id="${question.id}"`, `type="${question.type}"`];
+    if (question.required) attributes.push('required="true"');
+    if (question.maxLength) attributes.push(`max_length="${question.maxLength}"`);
+    const options = question.options.map(
+      (option) => `<option>${truncate(option, QUESTION_OPTION_INPUT_LIMIT)}</option>`,
+    );
+    parts.push(
+      `<question ${attributes.join(" ")}>`,
+      `<label>${truncate(question.label, QUESTION_LABEL_INPUT_LIMIT)}</label>`,
+      ...options,
+      "</question>",
+    );
+  }
+
+  return baseParams(
+    FORM_ANSWERS_INSTRUCTIONS,
+    parts.join("\n"),
+    FORM_ANSWERS_MAX_OUTPUT_TOKENS,
+    zodTextFormat(formAnswersWireSchema, "form_answers"),
+    FORM_ANSWERS_TUNING,
   );
 }
 
@@ -496,6 +628,13 @@ export class OpenAIProfileAiProvider implements ProfileAiProvider {
     maxOutputTokens: FIT_ANALYSIS_MAX_OUTPUT_TOKENS,
     buildParams: buildFitAnalysisParams,
     resultSchema: fitAnalysisResultSchema,
+    chargeFailedRuns: true,
+  });
+
+  readonly answerFormQuestions: ProfileAiOperation<FormAnswersInput, FormAnswersResult> = createOperation({
+    maxOutputTokens: FORM_ANSWERS_MAX_OUTPUT_TOKENS,
+    buildParams: buildFormAnswersParams,
+    resultSchema: formAnswersResultSchema,
     chargeFailedRuns: true,
   });
 }

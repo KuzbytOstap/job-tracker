@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, fill, highlightSubmit, scan } from "./content.js";
+import { click, fill, highlightSubmit, scan, showNotice } from "./content.js";
 
 const ZOHO = `
   <div class="job-header">
@@ -349,12 +349,82 @@ describe("scan on real form shapes", () => {
     expect(phone.nearText).toContain("(+380)");
   });
 
+  it("treats a phone field holding only a dial code as empty and replaces it", () => {
+    render(BINARIKS);
+    $('[name="phone"]').value = "+48";
+    const result = scan(document, window);
+    const phone = byKind(result, "phone")[0];
+    expect(phone.filled).toBe(false);
+
+    const outcome = fill(document, window, { fields: [{ id: phone.id, value: "+380 96 684 0451" }], ticks: [], files: [] });
+    expect(outcome.filled).toEqual([phone.id]);
+    expect($('[name="phone"]').value).toBe("+380 96 684 0451");
+  });
+
   it("does not put field values into the scan", () => {
     render(BINARIKS);
     $('[name="location"]').value = "Secret Street 1";
     const result = scan(document, window);
     expect(JSON.stringify({ ...result, pageText: "" })).not.toContain("Secret Street 1");
     expect(byKind(result, "location")[0].filled).toBe(true);
+  });
+});
+
+describe("employer questions", () => {
+  const QUESTIONS = `
+    <form>
+      <label>Full name <input name="name"></label>
+      <label>Email <input type="email" name="email"></label>
+      <fieldset>
+        <legend>Level of spoken English</legend>
+        <label><input type="radio" name="english" value="b2"> B2</label>
+        <label><input type="radio" name="english" value="c1"> C1</label>
+      </fieldset>
+      <label>When can you start? <textarea name="start" maxlength="100"></textarea></label>
+      <button type="submit">Send</button>
+    </form>
+  `;
+
+  it("passes choice options and length limits of unrecognized questions", () => {
+    render(QUESTIONS);
+    const result = scan(document, window);
+    expect(result.fields.find((field) => field.type === "radio")).toMatchObject({
+      kind: "other",
+      label: "Level of spoken English",
+      options: ["B2", "C1"],
+    });
+    expect(result.fields.find((field) => field.type === "textarea")).toMatchObject({ kind: "other", maxLength: 100 });
+  });
+
+  it("fills AI answers and outlines them with a hint", () => {
+    render(QUESTIONS);
+    const result = scan(document, window);
+    const radio = result.fields.find((field) => field.type === "radio");
+    const start = result.fields.find((field) => field.type === "textarea");
+
+    const outcome = fill(document, window, {
+      fields: [
+        { id: radio.id, value: "C1", ai: true, hint: "Check it" },
+        { id: start.id, value: "In two weeks", ai: true, hint: "Check it" },
+      ],
+      ticks: [],
+      files: [],
+    });
+
+    expect(outcome).toEqual({ filled: [radio.id, start.id], failed: [] });
+    expect($('[value="c1"]').checked).toBe(true);
+    expect($("fieldset").style.outline).toContain("dashed");
+    expect($("fieldset").title).toBe("Check it");
+    expect($('[name="start"]').value).toBe("In two weeks");
+    expect($('[name="start"]').title).toBe("Check it");
+  });
+
+  it("does not outline fields filled from the profile", () => {
+    render(QUESTIONS);
+    const result = scan(document, window);
+    const email = byKind(result, "email")[0];
+    fill(document, window, { fields: [{ id: email.id, value: "ostap@example.com" }], ticks: [], files: [] });
+    expect($('[name="email"]').style.outline).toBe("");
   });
 });
 
@@ -644,8 +714,22 @@ describe("click with a classifier that allows everything", () => {
 });
 
 describe("highlightSubmit", () => {
-  it("outlines and scrolls to the submit button without pressing it", () => {
+  it("outlines the submit button and scrolls to the first required empty field", () => {
     render(ZOHO);
+    const button = elementByText("button", "Submit Application");
+    const firstName = $('input[name="rec-form_36921000000003098"]');
+    button.scrollIntoView = vi.fn();
+    firstName.scrollIntoView = vi.fn();
+
+    expect(highlightSubmit(document)).toEqual({ found: true, label: "Submit Application" });
+    expect(firstName.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+    expect(button.scrollIntoView).not.toHaveBeenCalled();
+    expect(button.style.cssText).toContain("outline");
+  });
+
+  it("outlines and scrolls to the submit button without pressing it when nothing required is left", () => {
+    render(ZOHO);
+    document.querySelectorAll(".req").forEach((el) => el.remove());
     const button = elementByText("button", "Submit Application");
     const clickSpy = vi.spyOn(button, "click");
     const clicks = vi.fn();
@@ -663,5 +747,26 @@ describe("highlightSubmit", () => {
   it("finds nothing on a page without an application form", () => {
     render(DOU);
     expect(highlightSubmit(document)).toEqual({ found: false, label: null });
+  });
+});
+
+describe("showNotice", () => {
+  it("shows the mismatches as plain text and closes on click", () => {
+    expect(
+      showNotice(document, { title: "Check this", close: "Close", items: ["Office 3 days a week", "<b>x</b>", ""] }),
+    ).toEqual({ shown: true });
+    const host = document.getElementById("jt-autofill-notice");
+    const items = [...host.shadowRoot.querySelectorAll("li")].map((item) => item.textContent);
+    expect(items).toEqual(["Office 3 days a week", "<b>x</b>"]);
+    expect(host.shadowRoot.querySelector("b")).toBeNull();
+    expect(host.shadowRoot.querySelector('[role="alert"] strong').textContent).toBe("Check this");
+
+    host.shadowRoot.querySelector("button").click();
+    expect(document.getElementById("jt-autofill-notice")).toBeNull();
+  });
+
+  it("shows nothing without items", () => {
+    expect(showNotice(document, { title: "Check this", items: [] })).toEqual({ shown: false });
+    expect(document.getElementById("jt-autofill-notice")).toBeNull();
   });
 });

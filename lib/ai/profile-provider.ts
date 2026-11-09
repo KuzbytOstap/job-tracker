@@ -46,6 +46,27 @@ export const coverLetterResultSchema = z
 
 export const fitAnalysisResultSchema = z.object({ items: fitItemsSchema }).strict();
 
+export const FORM_QUESTION_TYPES = ["text", "textarea", "select", "radio", "number", "url"] as const;
+export const FORM_ANSWER_CONFIDENCES = ["high", "medium", "low"] as const;
+
+export const formAnswersResultSchema = z
+  .object({
+    answers: z
+      .array(
+        z
+          .object({
+            id: z.string().trim().min(1).max(40),
+            answer: z.string().trim().min(1).max(4000).nullable(),
+            basis: z.string().trim().max(400).nullable(),
+            confidence: z.enum(FORM_ANSWER_CONFIDENCES),
+          })
+          .strict(),
+      )
+      .max(15),
+    mismatches: z.array(z.string().trim().min(1).max(400)).max(3),
+  })
+  .strict();
+
 export type CvExtractionInput = { fileName: string; pdfBase64: string };
 export type CvExtractionResult = z.infer<typeof cvExtractionResultSchema>;
 
@@ -84,6 +105,42 @@ export type FitAnalysisInput = {
 };
 export type FitAnalysisResult = z.infer<typeof fitAnalysisResultSchema>;
 
+export type FormQuestionType = (typeof FORM_QUESTION_TYPES)[number];
+export type FormQuestion = {
+  id: string;
+  label: string;
+  type: FormQuestionType;
+  options: string[];
+  maxLength: number | null;
+  required: boolean;
+};
+export type FormAnswersInput = {
+  questions: FormQuestion[];
+  vacancyText: string;
+  cvText: string;
+  contextItems: string[];
+  candidate: {
+    city: string | null;
+    country: string | null;
+    salaryAmount: number | null;
+    salaryCurrency: string | null;
+    salaryPeriod: string | null;
+    employmentTypes: string[];
+    workFormats: string[];
+    languages: Array<{ language: string; level: string }>;
+    startAvailability: string | null;
+  };
+  history: {
+    foundVia: string | null;
+    previousApplications: number | null;
+    hadInterview: boolean;
+  };
+  company: string | null;
+  position: string | null;
+  reasonLanguage: "uk" | "en";
+};
+export type FormAnswersResult = z.infer<typeof formAnswersResultSchema>;
+
 export type ProfileAiOperation<I, O> = {
   readonly maxOutputTokens: number;
   countInputTokens(input: I): Promise<number>;
@@ -97,6 +154,7 @@ export interface ProfileAiProvider {
   readonly suggestCvUpdates: ProfileAiOperation<CvSuggestionsInput, CvSuggestionsResult>;
   readonly generateCoverLetter: ProfileAiOperation<CoverLetterInput, CoverLetterResult>;
   readonly analyzeFit: ProfileAiOperation<FitAnalysisInput, FitAnalysisResult>;
+  readonly answerFormQuestions: ProfileAiOperation<FormAnswersInput, FormAnswersResult>;
 }
 
 export type ProfileAiProviderErrorKind =

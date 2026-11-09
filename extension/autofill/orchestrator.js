@@ -26,6 +26,22 @@ const MAX_JSON_LD = 5;
 const CV_MIME = "application/pdf";
 const CV_FALLBACK_NAME = "CV.pdf";
 const KNOWN_SITES = ["djinni.co", "dou.ua"];
+const MAX_QUESTIONS = 15;
+const MAX_HINT_CHARS = 200;
+const USABLE_CONFIDENCES = new Set(["high", "medium"]);
+const MAX_MISMATCHES = 3;
+const MAX_MISMATCH_CHARS = 300;
+const MAX_LABEL_TEXT_CHARS = 120;
+const ANSWER_LANGUAGES = new Set(["uk", "en"]);
+const QUESTION_TYPES = {
+  text: "text",
+  textarea: "textarea",
+  "select-one": "select",
+  radio: "radio",
+  number: "number",
+  url: "url",
+};
+const ANSWER_LIMIT_REASONS = new Set(["FORM_ANSWERS_LIMIT_REACHED", "TOKEN_LIMIT_REACHED"]);
 const ORDERS = {
   fill_and_save: ["save", "letter", "fill"],
   fill: ["letter", "fill"],
@@ -279,6 +295,9 @@ function createReport(cvId) {
     save: "not_requested",
     letterSaved: "not_applicable",
     onlySave: false,
+    answers: "off",
+    answeredCount: 0,
+    mismatches: [],
   };
 }
 
@@ -365,7 +384,7 @@ async function saveApplication(run) {
       run.application = await getJson(`/api/applications/${encodeURIComponent(run.handoff.applicationId)}`);
       run.report.save = "duplicate";
     } else {
-      const capture = await readPage(run.tab);
+      const capture = (run.handoff && run.handoff.capture) || (await readPage(run.tab));
       if (!capture) {
         run.report.save = "failed";
         run.report.permissionMissing = !run.permissionGranted;
@@ -529,6 +548,102 @@ async function fillPass(run, scan) {
     failed: [...fields, ...files].map((item) => ({ id: item.id, reason: "no_response" })),
   };
   recordFill(run, current, plan, files, result);
+  if (run.answerQuestions && !run.cancelled) await answerQuestions(run);
+}
+
+function openQuestions(scan, limit) {
+  return scan.fields
+    .filter((field) => field.kind === "other" && !field.filled && QUESTION_TYPES[field.type] && field.label)
+    .slice(0, limit)
+    .map((field) => ({
+      id: field.id,
+      label: field.label,
+      type: QUESTION_TYPES[field.type],
+      options: Array.isArray(field.options) ? field.options : [],
+      maxLength: field.maxLength > 0 ? field.maxLength : null,
+      required: Boolean(field.required),
+    }));
+}
+
+async function requestAnswers(run, questions) {
+  const body = {
+    questions,
+    vacancyText: vacancyLooksValid(run) ? run.vacancy.text.slice(0, MAX_VACANCY_CHARS) : "",
+    company: run.company,
+    position: run.position,
+  };
+  if (run.cvId) body.cvId = run.cvId;
+  if (run.application && run.application.id) body.applicationId = run.application.id;
+  if (run.sourceHost) body.sourceHost = run.sourceHost;
+  body.language = run.language;
+  try {
+    const outcome = await postJson("/api/profile/form-answers", body);
+    if (outcome.status === "ok" && Array.isArray(outcome.answers)) return outcome;
+    run.report.answers = ANSWER_LIMIT_REASONS.has(outcome.reason) ? "limit" : "failed";
+  } catch (error) {
+    if (error instanceof SignInRequiredError) throw error;
+    run.report.answers = "failed";
+  }
+  return null;
+}
+
+function recordAnswers(run, questions, filled) {
+  const report = run.report;
+  const answered = questions.filter((question) => filled.has(question.id));
+  report.answeredCount += answered.length;
+  report.filledCount += answered.length;
+  for (const question of answered) {
+    const index = report.skipped.findIndex((entry) => entry.label === question.label && entry.reason === "unknown");
+    if (index >= 0) report.skipped.splice(index, 1);
+  }
+  if (report.answers !== "failed" && report.answers !== "limit") {
+    report.answers = report.answeredCount > 0 ? "answered" : "none";
+  }
+}
+
+async function reportMismatches(run, mismatches) {
+  const fresh = (Array.isArray(mismatches) ? mismatches : [])
+    .filter((text) => typeof text === "string" && text.trim())
+    .map((text) => text.trim().slice(0, MAX_MISMATCH_CHARS))
+    .filter((text) => !run.report.mismatches.includes(text));
+  if (fresh.length === 0) return;
+  run.report.mismatches = [...run.report.mismatches, ...fresh].slice(0, MAX_MISMATCHES);
+  await sendToTab(run.tabId, {
+    type: "JT_NOTICE",
+    title: run.noticeLabels.title,
+    close: run.noticeLabels.close,
+    items: run.report.mismatches,
+  });
+}
+
+function answerHint(run, item) {
+  const basis = typeof item.basis === "string" ? item.basis.trim().slice(0, MAX_HINT_CHARS) : "";
+  return basis ? `${run.answerHint}\n${basis}` : run.answerHint;
+}
+
+async function answerQuestions(run) {
+  const remaining = MAX_QUESTIONS - run.questionsAsked;
+  if (remaining <= 0) return;
+  const scan = await scanTab(run.tabId);
+  if (!scan || !scan.hasApplicationForm || run.cancelled) return;
+  const questions = openQuestions(scan, remaining);
+  if (questions.length === 0) return;
+
+  run.questionsAsked += questions.length;
+  await setPhase(run, "answers");
+  const outcome = await requestAnswers(run, questions);
+  if (!outcome || run.cancelled) return;
+  await reportMismatches(run, outcome.mismatches);
+
+  const fields = outcome.answers
+    .filter((item) => USABLE_CONFIDENCES.has(item.confidence) && typeof item.answer === "string" && item.answer.trim())
+    .map((item) => ({ id: item.id, value: item.answer, ai: true, hint: answerHint(run, item) }));
+  if (fields.length === 0) {
+    recordAnswers(run, questions, new Set());
+    return;
+  }
+  const response = await sendToTab(run.tabId, { type: "JT_FILL", fields, ticks: [], files: [] });
+  recordAnswers(run, questions, new Set((response && response.filled) || []));
 }
 
 async function waitForChange(run, before) {
@@ -675,6 +790,7 @@ async function performRun(run) {
     }
     run.lastScan = scan;
     if (!run.handoff) run.vacancy = { text: scan.pageText || "", title: scan.title || run.vacancy.title, trusted: false };
+    if (!run.sourceHost && scan.referrerHost) run.sourceHost = scan.referrerHost;
 
     await setPhase(run, "profile");
     run.values = buildFillValues(await getJson("/api/profile"));
@@ -715,7 +831,19 @@ async function executeRun(run) {
   }
 }
 
-async function startRun({ tabId, mode, cvId }) {
+function labelText(value) {
+  return typeof value === "string" ? value.slice(0, MAX_LABEL_TEXT_CHARS) : "";
+}
+
+function hostOfUrl(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+async function startRun({ tabId, mode, cvId, answerQuestions, answerHint, language, noticeLabels }) {
   if (!Number.isInteger(tabId)) return { ok: false, error: "invalid_tab" };
   if (!ORDERS[mode]) return { ok: false, error: "invalid_mode" };
   if (activeRuns.has(tabId)) return { ok: false, error: "already_running" };
@@ -726,6 +854,15 @@ async function startRun({ tabId, mode, cvId }) {
     mode,
     order: chooseOrder(mode),
     cvId: chosenCv,
+    answerQuestions: answerQuestions === true,
+    answerHint: typeof answerHint === "string" ? answerHint.slice(0, MAX_HINT_CHARS) : "",
+    language: ANSWER_LANGUAGES.has(language) ? language : "en",
+    noticeLabels: {
+      title: labelText(noticeLabels && noticeLabels.title),
+      close: labelText(noticeLabels && noticeLabels.close),
+    },
+    sourceHost: "",
+    questionsAsked: 0,
     cancelled: false,
     removed: false,
     stepsTaken: 0,
@@ -755,6 +892,7 @@ async function startRun({ tabId, mode, cvId }) {
   if (run.handoff) {
     run.company = run.handoff.company;
     run.position = run.handoff.position;
+    run.sourceHost = run.handoff.sourceHost || "";
     if (!run.cvId && run.handoff.cvId) {
       run.cvId = run.handoff.cvId;
       run.report.cv = "no_field";
@@ -875,6 +1013,8 @@ async function openExternal(tabId) {
     company: context.company || labels.company || null,
     position: context.position || labels.position || null,
     cvId: context.cvId ?? null,
+    sourceHost: hostOfUrl(tab.url || ""),
+    capture: applicationId ? null : await readPage(tab),
     createdAt: Date.now(),
   };
 

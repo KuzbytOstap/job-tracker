@@ -45,6 +45,8 @@ const model = {
   loadingStepKey: LOADING_STEPS[0],
 };
 
+const ANSWER_PREFERENCE_KEY = "jt-answer-questions";
+
 const autofill = {
   tabId: null,
   probe: null,
@@ -52,6 +54,7 @@ const autofill = {
   runFromStorage: false,
   cvs: [],
   cvId: null,
+  answerQuestions: true,
   starting: false,
   cancelling: false,
   notice: null,
@@ -400,6 +403,10 @@ function renderRunSummary() {
   const actionText = $("run-action");
   const actionButton = $("run-action-button");
 
+  const alerts = $("run-alerts");
+  const alertList = $("run-alerts-list");
+  alertList.replaceChildren();
+  alerts.hidden = true;
   items.replaceChildren();
   items.hidden = true;
   actionText.hidden = true;
@@ -425,6 +432,15 @@ function renderRunSummary() {
 
   const { summary, report } = run;
   const lines = [];
+  const mismatches = (report && Array.isArray(report.mismatches) ? report.mismatches : []).filter(
+    (text) => typeof text === "string" && text,
+  );
+  for (const text of mismatches) {
+    const entry = document.createElement("li");
+    entry.textContent = text;
+    alertList.append(entry);
+  }
+  alerts.hidden = mismatches.length === 0;
 
   if (summary) {
     if (run.status === "cancelled") lines.push(t("run.cancelled"));
@@ -466,6 +482,9 @@ function renderCvs(visible, disabled) {
   const select = $("run-cv");
   $("run-cv-field").hidden = !visible || autofill.cvs.length === 0;
   select.disabled = disabled;
+  $("run-answers-field").hidden = !visible;
+  $("run-answers").disabled = disabled;
+  $("run-answers").checked = autofill.answerQuestions;
 
   const options = autofill.cvs.map((cv) => {
     const option = document.createElement("option");
@@ -597,6 +616,10 @@ async function startRun(mode) {
     tabId: autofill.tabId,
     mode,
     cvId: mode === "save" ? null : autofill.cvId,
+    answerQuestions: mode !== "save" && autofill.answerQuestions,
+    answerHint: t("run.answerHint"),
+    language: lang,
+    noticeLabels: { title: t("run.mismatchTitle"), close: t("run.noticeClose") },
   });
   autofill.starting = false;
 
@@ -698,6 +721,10 @@ function setupAutofill() {
   $("run-cv").addEventListener("change", (event) => {
     autofill.cvId = event.target.value || null;
   });
+  $("run-answers").addEventListener("change", (event) => {
+    autofill.answerQuestions = event.target.checked;
+    saveAnswerPreference(autofill.answerQuestions);
+  });
 }
 
 function subscribeRunChanges() {
@@ -708,8 +735,26 @@ function subscribeRunChanges() {
   }
 }
 
+async function loadAnswerPreference() {
+  try {
+    const stored = await chrome.storage.local.get(ANSWER_PREFERENCE_KEY);
+    return stored[ANSWER_PREFERENCE_KEY] !== false;
+  } catch {
+    return true;
+  }
+}
+
+function saveAnswerPreference(enabled) {
+  try {
+    Promise.resolve(chrome.storage.local.set({ [ANSWER_PREFERENCE_KEY]: enabled })).catch(() => undefined);
+  } catch {
+    return;
+  }
+}
+
 async function initAutofill(tabId) {
   autofill.tabId = tabId;
+  autofill.answerQuestions = await loadAnswerPreference();
   subscribeRunChanges();
 
   const [probe, current] = await Promise.all([

@@ -1,8 +1,14 @@
 import { z } from "zod";
+import { FORM_QUESTION_TYPES } from "@/lib/ai/profile-provider";
 import {
   COVER_LETTER_EXAMPLE_MAX_LENGTH,
   COVER_LETTER_PROMPT_MAX_LENGTH,
   COVER_LETTER_VACANCY_MAX_LENGTH,
+  FORM_QUESTION_ID_MAX_LENGTH,
+  FORM_QUESTION_LABEL_MAX_LENGTH,
+  FORM_QUESTION_OPTION_MAX_LENGTH,
+  FORM_QUESTION_OPTIONS_MAX_COUNT,
+  FORM_QUESTIONS_MAX_COUNT,
   CONTEXT_ITEM_MAX_LENGTH,
   CV_LABEL_MAX_LENGTH,
   CV_LANGUAGE_MAX_LENGTH,
@@ -166,6 +172,44 @@ export const generateCoverLetterSchema = z
   })
   .strict();
 
+const formQuestionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(FORM_QUESTION_ID_MAX_LENGTH),
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .transform((value) => value.slice(0, FORM_QUESTION_LABEL_MAX_LENGTH)),
+    type: z.enum(FORM_QUESTION_TYPES),
+    options: z
+      .array(z.string().trim().min(1).transform((value) => value.slice(0, FORM_QUESTION_OPTION_MAX_LENGTH)))
+      .max(FORM_QUESTION_OPTIONS_MAX_COUNT)
+      .default([]),
+    maxLength: z.number().int().positive().nullable().default(null),
+    required: z.boolean().default(false),
+  })
+  .strict();
+
+export const generateFormAnswersSchema = z
+  .object({
+    questions: z.array(formQuestionSchema).min(1).max(FORM_QUESTIONS_MAX_COUNT),
+    vacancyText: z.string().trim().max(COVER_LETTER_VACANCY_MAX_LENGTH).default(""),
+    company: vacancyLabel,
+    position: vacancyLabel,
+    cvId: z.string().trim().min(1).optional(),
+    applicationId: z.string().trim().min(1).max(40).optional(),
+    sourceHost: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(253)
+      .regex(/^[a-z0-9.-]+$/)
+      .optional(),
+    language: z.enum(["uk", "en"]).default("en"),
+  })
+  .strict();
+
 export type GenerateCoverLetterInput = z.output<typeof generateCoverLetterSchema>;
+export type GenerateFormAnswersInput = z.output<typeof generateFormAnswersSchema>;
 export type CreateExampleInput = z.output<typeof createExampleSchema>;
 export type UpdateExampleInput = z.output<typeof updateExampleSchema>;

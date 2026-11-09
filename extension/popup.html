@@ -77,6 +77,10 @@
           <p id="run-handoff" class="run-handoff" hidden></p>
           <p id="run-blocked" class="muted" hidden></p>
           <div id="run-summary" class="summary" hidden>
+            <div id="run-alerts" class="summary-alerts" role="alert" hidden>
+              <p class="summary-alerts-title" data-i18n="run.mismatchTitle"></p>
+              <ul id="run-alerts-list" class="summary-alerts-list"></ul>
+            </div>
             <p id="run-headline" class="status summary-headline" tabindex="-1"></p>
             <ul id="run-items" class="reasons summary-items" hidden></ul>
             <p id="run-action" class="muted" hidden></p>
@@ -103,6 +107,10 @@
           <label id="run-cv-field" class="field" hidden>
             <span class="field-label" data-i18n="run.cvLabel"></span>
             <select id="run-cv" class="select"></select>
+          </label>
+          <label id="run-answers-field" class="check" hidden>
+            <input id="run-answers" type="checkbox" checked />
+            <span data-i18n="run.answersToggle"></span>
           </label>
           <div id="run-start" class="actions run-actions" hidden>
             <button id="run-fill-save" class="btn btn-primary" type="button" data-i18n="run.fillAndSave"></button>

@@ -17,6 +17,11 @@ const STEP_ITEMS = {
   limit: "run.item.stepLimit",
 };
 
+const ANSWER_ITEMS = {
+  failed: "run.item.answersFailed",
+  limit: "run.item.answersLimit",
+};
+
 const SAVE_ITEMS = {
   saved: "run.item.saved",
   duplicate: "run.item.duplicate",
@@ -48,8 +53,18 @@ function saveFailed(report) {
   return report.save === "failed" || report.letterSaved === "failed";
 }
 
+function answerItems(report) {
+  const items = [];
+  if (report.answeredCount > 0) items.push(item("run.item.answered", { count: report.answeredCount }));
+  if (ANSWER_ITEMS[report.answers]) items.push(item(ANSWER_ITEMS[report.answers]));
+  return items;
+}
+
 function formItems(report) {
-  const items = (report.skipped ?? []).map((entry) => item("run.item.skipped", { label: entry.label, reason: entry.reason }));
+  const items = [
+    ...answerItems(report),
+    ...(report.skipped ?? []).map((entry) => item("run.item.skipped", { label: entry.label, reason: entry.reason })),
+  ];
   if (report.consentsLeft > 0) items.push(item("run.item.consentLeft", { count: report.consentsLeft }));
   for (const warning of report.warnings ?? []) items.push(item("run.item.consentWarn", { text: shorten(warning.text) }));
   if (LETTER_ITEMS[report.letter]) items.push(item(LETTER_ITEMS[report.letter]));
@@ -62,11 +77,13 @@ function isPartial(report) {
   return (
     (report.skipped ?? []).length > 0 ||
     (report.warnings ?? []).length > 0 ||
+    (report.mismatches ?? []).length > 0 ||
     report.consentsLeft > 0 ||
     report.filledCount < report.totalFillable ||
     report.letter === "failed" ||
     report.letter === "skipped_no_text" ||
     report.cv === "failed" ||
+    Boolean(ANSWER_ITEMS[report.answers]) ||
     saveFailed(report) ||
     Boolean(STEP_ITEMS[report.stoppedReason])
   );

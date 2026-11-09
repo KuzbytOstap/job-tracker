@@ -25,6 +25,9 @@ const CONTRACT_KEYS = [
   "run.item.letterAlreadyHad",
   "run.item.saveFailed",
   "run.item.letterSaveFailed",
+  "run.item.answered",
+  "run.item.answersFailed",
+  "run.item.answersLimit",
   "run.action.review",
   "run.action.continue",
   "run.action.grant",
@@ -60,6 +63,23 @@ function keysOf(summary) {
 }
 
 describe("buildSummary", () => {
+  it("lists AI answers first and keeps a full run done", () => {
+    const summary = buildSummary(report({ answers: "answered", answeredCount: 3 }));
+    expect(summary.tone).toBe("done");
+    expect(summary.items[0]).toEqual({ key: "run.item.answered", params: { count: 3 } });
+  });
+
+  it("treats failed or limited AI answers as partial with a reason", () => {
+    expect(keysOf(buildSummary(report({ answers: "failed" })))).toContain("run.item.answersFailed");
+    const limited = buildSummary(report({ answers: "limit" }));
+    expect(limited.tone).toBe("partial");
+    expect(keysOf(limited)).toContain("run.item.answersLimit");
+  });
+
+  it("treats a vacancy that contradicts the profile as partial", () => {
+    expect(buildSummary(report({ mismatches: ["The office needs 3 days a week."] })).tone).toBe("partial");
+  });
+
   it("reports full success with one review action", () => {
     const summary = buildSummary(report());
     expect(summary.tone).toBe("done");

@@ -21,6 +21,8 @@ const MAX_BUTTON_TEXT_CHARS = 120;
 const MAX_OTHER_BUTTONS = 60;
 const HIGHLIGHT_OUTLINE = "3px solid #c2410c";
 const HIGHLIGHT_OFFSET = "3px";
+const ANSWER_OUTLINE = "2px dashed #c2410c";
+const ANSWER_OFFSET = "2px";
 const BUTTON_SELECTOR = 'button, input[type="submit"], input[type="button"], [role="button"], a[href]';
 const FINAL_ACTION_PATTERN = /submit|send|finish|complete|confirm|відправ|надісл|надсил|заверш|підтверд|отправ|подтверд/i;
 const STEP_TEXT_PATTERN = /(step|крок|шаг)\s*\d+\s*(of|з|із|из|\/)\s*\d+/i;
@@ -28,8 +30,17 @@ const STEP_SELECTOR =
   '[role="progressbar"], progress, [aria-current="step"], [class*="stepper"], [class*="wizard"], [class*="progress-step"]';
 const PAGE_CHROME_SELECTOR =
   'header, nav, footer, [role="search"], [role="navigation"], [role="banner"], [role="contentinfo"]';
-const PLACEHOLDER_OPTION_PATTERN = /^(-+|select|choose|please select|оберіть|виберіть|выберите)/i;
+const DIAL_CODE_ONLY_PATTERN = /^\+\d{1,4}$/;
+const PLACEHOLDER_OPTION_PATTERN =/^(-+|select|choose|please select|оберіть|виберіть|выберите)/i;
 const NATIVE_PROTOTYPES = { INPUT: "HTMLInputElement", TEXTAREA: "HTMLTextAreaElement", SELECT: "HTMLSelectElement" };
+const NOTICE_ID = "jt-autofill-notice";
+const MAX_NOTICE_ITEMS = 3;
+const MAX_NOTICE_CHARS = 300;
+const NOTICE_HOST_STYLE = "position:fixed;top:16px;right:16px;z-index:2147483647;max-width:min(420px,calc(100vw - 32px));";
+const NOTICE_BOX_STYLE =
+  "position:relative;font:14px/1.45 system-ui,-apple-system,sans-serif;color:#431407;background:#fff7ed;border:2px solid #c2410c;border-radius:12px;padding:12px 44px 12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.18);";
+const NOTICE_CLOSE_STYLE =
+  "position:absolute;top:6px;right:6px;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer;";
 
 const registry = new Map();
 let nextId = 0;
@@ -122,7 +133,9 @@ function isFilled(el) {
     const option = el.options[el.selectedIndex];
     return Boolean(option) && el.value !== "" && !PLACEHOLDER_OPTION_PATTERN.test(normalizeText(option.text));
   }
-  return normalizeText(el.value) !== "";
+  const value = normalizeText(el.value);
+  if (type === "tel" && DIAL_CODE_ONLY_PATTERN.test(value)) return false;
+  return value !== "";
 }
 
 function displayLabel(descriptor) {
@@ -227,6 +240,15 @@ function findExternalApply(buttons, page, win) {
   return null;
 }
 
+function referrerHost(doc, win) {
+  try {
+    const host = new URL(doc.referrer).hostname;
+    return host && host !== win.location.hostname ? host : "";
+  } catch {
+    return "";
+  }
+}
+
 function readPageText(doc) {
   const body = doc.body;
   if (!body) return "";
@@ -261,6 +283,8 @@ export function scan(doc, win) {
       nearText: descriptor.nearText.slice(0, MAX_LABEL_CHARS),
       type: descriptor.type,
       required: descriptor.required,
+      options: descriptor.options,
+      maxLength: descriptor.maxLength,
       filled: isFilled(el),
     });
   }
@@ -282,6 +306,7 @@ export function scan(doc, win) {
     submit: submit ? { id: submit.id, text: submit.text } : null,
     externalApply: findExternalApply(buttons, page, win),
     pageText: readPageText(doc),
+    referrerHost: referrerHost(doc, win),
   };
 }
 
@@ -413,6 +438,16 @@ function attempt(action) {
   }
 }
 
+function markAnswered(doc, item) {
+  const { el } = lookup(doc, item.id, "field");
+  if (!el) return;
+  const target =
+    controlType(el) === "radio" ? (el.closest('fieldset, [role="radiogroup"]') ?? el.parentElement ?? el) : el;
+  target.style.setProperty("outline", ANSWER_OUTLINE);
+  target.style.setProperty("outline-offset", ANSWER_OFFSET);
+  if (typeof item.hint === "string" && item.hint) target.title = item.hint;
+}
+
 export function fill(doc, win, payload) {
   const filled = [];
   const failed = [];
@@ -420,7 +455,11 @@ export function fill(doc, win, payload) {
     if (reason) failed.push({ id, reason });
     else filled.push(id);
   };
-  for (const item of payload?.fields ?? []) record(item?.id, attempt(() => fillField(doc, win, item)));
+  for (const item of payload?.fields ?? []) {
+    const reason = attempt(() => fillField(doc, win, item));
+    record(item?.id, reason);
+    if (!reason && item?.ai) attempt(() => markAnswered(doc, item));
+  }
   for (const id of payload?.ticks ?? []) record(id, attempt(() => tickConsent(doc, win, id)));
   for (const file of payload?.files ?? []) record(file?.id, attempt(() => attachFile(doc, win, file)));
   return { filled, failed };
@@ -461,19 +500,78 @@ export function click(doc, id) {
   return { clicked: true, reason: null };
 }
 
+function pendingTarget(el) {
+  const type = controlType(el);
+  if (type === "radio") return el.closest('fieldset, [role="radiogroup"]') ?? el.parentElement ?? el;
+  if (type === "checkbox") return el.parentElement ?? el;
+  return el;
+}
+
+function firstPendingField(page, win) {
+  for (const { el, descriptor } of page.picked?.described ?? []) {
+    if (!descriptor.required || isFilled(el)) continue;
+    const target = pendingTarget(el);
+    if (isVisible(target, win)) return target;
+  }
+  return null;
+}
+
+function scrollToElement(el, win) {
+  if (typeof el.scrollIntoView !== "function") return;
+  const reduceMotion =
+    typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+}
+
 export function highlightSubmit(doc) {
   const win = doc.defaultView;
   const page = analyzePage(doc);
   const submit = pickSubmit(collectButtons(doc, win, page), page);
-  if (!submit) return { found: false, label: null };
-  submit.el.style.setProperty("outline", HIGHLIGHT_OUTLINE);
-  submit.el.style.setProperty("outline-offset", HIGHLIGHT_OFFSET);
-  const reduceMotion =
-    typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (typeof submit.el.scrollIntoView === "function") {
-    submit.el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+  const pending = firstPendingField(page, win);
+  if (submit) {
+    submit.el.style.setProperty("outline", HIGHLIGHT_OUTLINE);
+    submit.el.style.setProperty("outline-offset", HIGHLIGHT_OFFSET);
   }
-  return { found: true, label: submit.text };
+  const target = pending ?? submit?.el ?? null;
+  if (target) scrollToElement(target, win);
+  return submit ? { found: true, label: submit.text } : { found: false, label: null };
+}
+
+export function showNotice(doc, payload) {
+  doc.getElementById(NOTICE_ID)?.remove();
+  const items = (Array.isArray(payload?.items) ? payload.items : [])
+    .filter((text) => typeof text === "string" && text.trim())
+    .slice(0, MAX_NOTICE_ITEMS)
+    .map((text) => text.trim().slice(0, MAX_NOTICE_CHARS));
+  if (items.length === 0) return { shown: false };
+
+  const host = doc.createElement("div");
+  host.id = NOTICE_ID;
+  host.style.cssText = NOTICE_HOST_STYLE;
+  const root = typeof host.attachShadow === "function" ? host.attachShadow({ mode: "open" }) : host;
+  const box = doc.createElement("div");
+  box.setAttribute("role", "alert");
+  box.style.cssText = NOTICE_BOX_STYLE;
+  const title = doc.createElement("strong");
+  title.textContent = typeof payload.title === "string" ? payload.title : "";
+  title.style.cssText = "display:block;margin-bottom:6px;";
+  const list = doc.createElement("ul");
+  list.style.cssText = "margin:0;padding-left:18px;";
+  for (const text of items) {
+    const entry = doc.createElement("li");
+    entry.textContent = text;
+    list.append(entry);
+  }
+  const close = doc.createElement("button");
+  close.type = "button";
+  close.textContent = "\u00d7";
+  close.setAttribute("aria-label", typeof payload.close === "string" && payload.close ? payload.close : "Close");
+  close.style.cssText = NOTICE_CLOSE_STYLE;
+  close.addEventListener("click", () => host.remove());
+  box.append(title, list, close);
+  root.append(box);
+  (doc.body ?? doc.documentElement).append(host);
+  return { shown: true };
 }
 
 function handleMessage(message) {
@@ -486,6 +584,8 @@ function handleMessage(message) {
       return click(document, message.id);
     case "JT_HIGHLIGHT_SUBMIT":
       return highlightSubmit(document);
+    case "JT_NOTICE":
+      return showNotice(document, message);
     default:
       return undefined;
   }
