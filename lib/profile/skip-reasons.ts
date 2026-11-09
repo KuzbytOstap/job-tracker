@@ -6,6 +6,7 @@ const SKIP_REASON_KEYS: Record<string, MessageKey> = {
   PROFILE_LIMIT_REACHED: "profile.ai.reasons.profileLimit",
   COVER_LETTER_LIMIT_REACHED: "profile.ai.reasons.coverLetterLimit",
   FIT_ANALYSIS_LIMIT_REACHED: "profile.ai.reasons.fitAnalysisLimit",
+  FORM_ANSWERS_LIMIT_REACHED: "profile.ai.reasons.formAnswersLimit",
   TOKEN_LIMIT_REACHED: "profile.ai.reasons.tokenLimit",
   PROVIDER_FAILED: "profile.ai.reasons.providerFailed",
   NO_CV_TEXT: "profile.ai.reasons.noCvText",

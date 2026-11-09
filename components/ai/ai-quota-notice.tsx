@@ -18,6 +18,7 @@ const REASON_COPY: Record<AiQuotaReasonCode, { title: MessageKey }> = {
   PROFILE_LIMIT_REACHED: { title: "ai.quota.profileTitle" },
   COVER_LETTER_LIMIT_REACHED: { title: "ai.quota.coverLetterTitle" },
   FIT_ANALYSIS_LIMIT_REACHED: { title: "ai.quota.fitAnalysisTitle" },
+  FORM_ANSWERS_LIMIT_REACHED: { title: "ai.quota.formAnswersTitle" },
   TOKEN_LIMIT_REACHED: { title: "ai.quota.tokenTitle" },
 };
 
@@ -35,7 +36,8 @@ export function AiQuotaNotice({ reason, quota, resetAt, className }: AiQuotaNoti
   const requestType =
     reason === "PROFILE_LIMIT_REACHED" ||
     reason === "COVER_LETTER_LIMIT_REACHED" ||
-    reason === "FIT_ANALYSIS_LIMIT_REACHED"
+    reason === "FIT_ANALYSIS_LIMIT_REACHED" ||
+    reason === "FORM_ANSWERS_LIMIT_REACHED"
       ? null
       : AI_QUOTA_REQUEST_TYPE[reason];
 

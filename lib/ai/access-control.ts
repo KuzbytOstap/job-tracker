@@ -10,6 +10,7 @@ export type AiAccessErrorCode =
   | "PROFILE_LIMIT_REACHED"
   | "COVER_LETTER_LIMIT_REACHED"
   | "FIT_ANALYSIS_LIMIT_REACHED"
+  | "FORM_ANSWERS_LIMIT_REACHED"
   | "TOKEN_LIMIT_REACHED";
 
 export class AiAccessError extends Error {
@@ -32,6 +33,7 @@ export function aiAccessErrorStatus(code: AiAccessErrorCode): number {
     case "PROFILE_LIMIT_REACHED":
     case "COVER_LETTER_LIMIT_REACHED":
     case "FIT_ANALYSIS_LIMIT_REACHED":
+    case "FORM_ANSWERS_LIMIT_REACHED":
     case "TOKEN_LIMIT_REACHED":
       return 429;
   }
@@ -66,12 +68,14 @@ type EffectiveLimitsAndUsage = {
   profileLimit: number;
   coverLetterLimit: number;
   fitAnalysisLimit: number;
+  formAnswersLimit: number;
   tokenLimit: number;
   vacancyUsed: number;
   hrUsed: number;
   profileUsed: number;
   coverLetterUsed: number;
   fitAnalysisUsed: number;
+  formAnswersUsed: number;
   tokenUsed: number;
 };
 
@@ -93,12 +97,14 @@ async function loadEffectiveLimitsAndUsage(userId: string, date: Date): Promise<
     profileLimit: userLimit?.profileGenerationLimit ?? globalLimits.profileGenerationLimit,
     coverLetterLimit: userLimit?.coverLetterGenerationLimit ?? globalLimits.coverLetterGenerationLimit,
     fitAnalysisLimit: userLimit?.fitAnalysisGenerationLimit ?? globalLimits.fitAnalysisGenerationLimit,
+    formAnswersLimit: userLimit?.formAnswersGenerationLimit ?? globalLimits.formAnswersGenerationLimit,
     tokenLimit: (userLimit?.tokenLimit ?? globalLimits.tokenLimit) + daily.tokenBonus,
     vacancyUsed: daily.vacancyGenerationCount,
     hrUsed: daily.hrGenerationCount,
     profileUsed: daily.profileGenerationCount,
     coverLetterUsed: daily.coverLetterGenerationCount,
     fitAnalysisUsed: daily.fitAnalysisGenerationCount,
+    formAnswersUsed: daily.formAnswersGenerationCount,
     tokenUsed: daily.tokenCount,
   };
 }
@@ -109,6 +115,7 @@ type DailyCounts = {
   profileGenerationCount: number;
   coverLetterGenerationCount: number;
   fitAnalysisGenerationCount: number;
+  formAnswersGenerationCount: number;
 };
 
 type FeatureCounter = {
@@ -161,6 +168,14 @@ const FEATURE_COUNTERS: Record<AiFeature, FeatureCounter> = {
     decrement: { fitAnalysisGenerationCount: { decrement: 1 } },
     limitError: { code: "FIT_ANALYSIS_LIMIT_REACHED", message: "Daily fit analysis limit reached." },
   },
+  [AiFeature.FORM_ANSWERS]: {
+    limitOf: (limits) => limits.formAnswersLimit,
+    countOf: (daily) => daily.formAnswersGenerationCount,
+    where: (limit) => ({ formAnswersGenerationCount: { lt: limit } }),
+    increment: { formAnswersGenerationCount: { increment: 1 } },
+    decrement: { formAnswersGenerationCount: { decrement: 1 } },
+    limitError: { code: "FORM_ANSWERS_LIMIT_REACHED", message: "Daily form answers limit reached." },
+  },
 };
 
 export type AiQuotaStatus = {
@@ -176,6 +191,7 @@ export type AiUsageStatus = {
   profile: AiQuotaStatus;
   coverLetter: AiQuotaStatus;
   fitAnalysis: AiQuotaStatus;
+  formAnswers: AiQuotaStatus;
   tokens: AiQuotaStatus;
 };
 
@@ -197,12 +213,14 @@ export async function getAiUsageStatus(userId: string): Promise<AiUsageStatus> {
     profileLimit,
     coverLetterLimit,
     fitAnalysisLimit,
+    formAnswersLimit,
     tokenLimit,
     vacancyUsed,
     hrUsed,
     profileUsed,
     coverLetterUsed,
     fitAnalysisUsed,
+    formAnswersUsed,
     tokenUsed,
   } = await loadEffectiveLimitsAndUsage(userId, date);
 
@@ -223,6 +241,11 @@ export async function getAiUsageStatus(userId: string): Promise<AiUsageStatus> {
       used: fitAnalysisUsed,
       limit: fitAnalysisLimit,
       exhausted: fitAnalysisUsed >= fitAnalysisLimit,
+    },
+    formAnswers: {
+      used: formAnswersUsed,
+      limit: formAnswersLimit,
+      exhausted: formAnswersUsed >= formAnswersLimit,
     },
     tokens: { used: tokenUsed, limit: tokenLimit, exhausted: tokenUsed >= tokenLimit },
   };

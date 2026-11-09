@@ -52,6 +52,7 @@ enum AiFeature {
   PROFILE
   COVER_LETTER
   FIT_ANALYSIS
+  FORM_ANSWERS
 }
 
 enum AiRequestType {
@@ -198,6 +199,7 @@ model AiGlobalLimits {
   profileGenerationLimit     Int      @default(50)
   coverLetterGenerationLimit Int      @default(20)
   fitAnalysisGenerationLimit Int      @default(30)
+  formAnswersGenerationLimit Int      @default(20)
   tokenLimit                 Int      @default(20000)
   updatedAt                  DateTime @updatedAt
 }
@@ -211,6 +213,7 @@ model AiUserLimit {
   profileGenerationLimit     Int?
   coverLetterGenerationLimit Int?
   fitAnalysisGenerationLimit Int?
+  formAnswersGenerationLimit Int?
   tokenLimit                 Int?
   updatedAt                  DateTime @updatedAt
 }
@@ -225,6 +228,7 @@ model AiUsageDaily {
   profileGenerationCount     Int      @default(0)
   coverLetterGenerationCount Int      @default(0)
   fitAnalysisGenerationCount Int      @default(0)
+  formAnswersGenerationCount Int      @default(0)
   tokenCount                 Int      @default(0)
   vacancyGenerationBonus     Int      @default(0)
   hrGenerationBonus          Int      @default(0)

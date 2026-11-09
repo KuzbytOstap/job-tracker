@@ -10,6 +10,7 @@ const CODE_KEYS: Record<string, MessageKey> = {
   PROFILE_LIMIT_REACHED: "errors.codes.profileLimit",
   COVER_LETTER_LIMIT_REACHED: "errors.codes.coverLetterLimit",
   FIT_ANALYSIS_LIMIT_REACHED: "errors.codes.fitAnalysisLimit",
+  FORM_ANSWERS_LIMIT_REACHED: "errors.codes.formAnswersLimit",
   CV_NOT_PDF: "errors.codes.cvNotPdf",
   CV_TOO_LARGE: "errors.codes.cvTooLarge",
   CV_LIMIT: "errors.codes.cvLimit",

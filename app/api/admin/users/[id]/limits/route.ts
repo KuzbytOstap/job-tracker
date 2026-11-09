@@ -19,6 +19,7 @@ const limitsBodySchema = z
     profileGenerationLimit: nonNegativeIntOrNull,
     coverLetterGenerationLimit: nonNegativeIntOrNull,
     fitAnalysisGenerationLimit: nonNegativeIntOrNull,
+    formAnswersGenerationLimit: nonNegativeIntOrNull,
     tokenLimit: nonNegativeIntOrNull,
   })
   .strict();

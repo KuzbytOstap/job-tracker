@@ -27,7 +27,7 @@ type UserLimitsDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-type FieldKey = "vacancy" | "hr" | "profile" | "coverLetter" | "fitAnalysis" | "tokens";
+type FieldKey = "vacancy" | "hr" | "profile" | "coverLetter" | "fitAnalysis" | "formAnswers" | "tokens";
 
 const FIELD_CONFIG: Array<{ key: FieldKey; labelKey: MessageKey; globalKey: keyof AiGlobalLimitsDTO }> = [
   { key: "vacancy", labelKey: "admin.limits.vacancyField", globalKey: "vacancyGenerationLimit" },
@@ -35,6 +35,7 @@ const FIELD_CONFIG: Array<{ key: FieldKey; labelKey: MessageKey; globalKey: keyo
   { key: "profile", labelKey: "admin.limits.profileField", globalKey: "profileGenerationLimit" },
   { key: "coverLetter", labelKey: "admin.limits.coverLetterField", globalKey: "coverLetterGenerationLimit" },
   { key: "fitAnalysis", labelKey: "admin.limits.fitAnalysisField", globalKey: "fitAnalysisGenerationLimit" },
+  { key: "formAnswers", labelKey: "admin.limits.formAnswersField", globalKey: "formAnswersGenerationLimit" },
   { key: "tokens", labelKey: "admin.limits.tokensField", globalKey: "tokenLimit" },
 ];
 
@@ -50,6 +51,7 @@ export function UserLimitsDialog({ user, globalLimits, open, onOpenChange }: Use
     profile: toInputValue(user.overrides.profile),
     coverLetter: toInputValue(user.overrides.coverLetter),
     fitAnalysis: toInputValue(user.overrides.fitAnalysis),
+    formAnswers: toInputValue(user.overrides.formAnswers),
     tokens: toInputValue(user.overrides.tokens),
   });
   const mutation = useSetAdminUserLimits();
@@ -62,6 +64,7 @@ export function UserLimitsDialog({ user, globalLimits, open, onOpenChange }: Use
         profile: toInputValue(user.overrides.profile),
         coverLetter: toInputValue(user.overrides.coverLetter),
         fitAnalysis: toInputValue(user.overrides.fitAnalysis),
+        formAnswers: toInputValue(user.overrides.formAnswers),
         tokens: toInputValue(user.overrides.tokens),
       });
     }
@@ -87,6 +90,7 @@ export function UserLimitsDialog({ user, globalLimits, open, onOpenChange }: Use
         profileGenerationLimit: values.profile.trim() === "" ? null : Number(values.profile),
         coverLetterGenerationLimit: values.coverLetter.trim() === "" ? null : Number(values.coverLetter),
         fitAnalysisGenerationLimit: values.fitAnalysis.trim() === "" ? null : Number(values.fitAnalysis),
+        formAnswersGenerationLimit: values.formAnswers.trim() === "" ? null : Number(values.formAnswers),
         tokenLimit: values.tokens.trim() === "" ? null : Number(values.tokens),
       },
       {

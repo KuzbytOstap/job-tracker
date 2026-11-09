@@ -269,6 +269,7 @@ export type SetAdminUserLimitsPayload = {
   profileGenerationLimit?: number | null;
   coverLetterGenerationLimit?: number | null;
   fitAnalysisGenerationLimit?: number | null;
+  formAnswersGenerationLimit?: number | null;
   tokenLimit?: number | null;
 };
 
@@ -292,6 +293,7 @@ export type UpdateAdminSettingsPayload = {
   profileGenerationLimit?: number;
   coverLetterGenerationLimit?: number;
   fitAnalysisGenerationLimit?: number;
+  formAnswersGenerationLimit?: number;
   tokenLimit?: number;
 };
 

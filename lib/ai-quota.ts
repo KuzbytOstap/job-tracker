@@ -6,11 +6,15 @@ export type AiQuotaReasonCode =
   | "PROFILE_LIMIT_REACHED"
   | "COVER_LETTER_LIMIT_REACHED"
   | "FIT_ANALYSIS_LIMIT_REACHED"
+  | "FORM_ANSWERS_LIMIT_REACHED"
   | "TOKEN_LIMIT_REACHED";
 
 export type RequestableAiQuotaReasonCode = Exclude<
   AiQuotaReasonCode,
-  "PROFILE_LIMIT_REACHED" | "COVER_LETTER_LIMIT_REACHED" | "FIT_ANALYSIS_LIMIT_REACHED"
+  | "PROFILE_LIMIT_REACHED"
+  | "COVER_LETTER_LIMIT_REACHED"
+  | "FIT_ANALYSIS_LIMIT_REACHED"
+  | "FORM_ANSWERS_LIMIT_REACHED"
 >;
 
 export const AI_QUOTA_REQUEST_TYPE: Record<RequestableAiQuotaReasonCode, AiUsageRequestType> = {
@@ -56,6 +60,8 @@ export function quotaForReason(usage: AiUsageStatusResponse, reason: AiQuotaReas
       return usage.coverLetter;
     case "FIT_ANALYSIS_LIMIT_REACHED":
       return usage.fitAnalysis;
+    case "FORM_ANSWERS_LIMIT_REACHED":
+      return usage.formAnswers;
     case "TOKEN_LIMIT_REACHED":
       return usage.tokens;
   }
@@ -75,6 +81,7 @@ export function extractAiQuotaReasonFromError(details: unknown): AiQuotaReasonCo
     code === "PROFILE_LIMIT_REACHED" ||
     code === "COVER_LETTER_LIMIT_REACHED" ||
     code === "FIT_ANALYSIS_LIMIT_REACHED" ||
+    code === "FORM_ANSWERS_LIMIT_REACHED" ||
     code === "TOKEN_LIMIT_REACHED"
   ) {
     return code;

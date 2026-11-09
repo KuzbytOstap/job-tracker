@@ -42,6 +42,7 @@ describe("listAdminUsers", () => {
       profileGenerationLimit: 50,
       coverLetterGenerationLimit: 20,
       fitAnalysisGenerationLimit: 30,
+      formAnswersGenerationLimit: 20,
       tokenLimit: 20_000,
     });
     userFindManyMock.mockResolvedValue([
@@ -92,9 +93,9 @@ describe("listAdminUsers", () => {
       email: "ada@example.com",
       role: Role.USER,
       aiAccessStatus: AiAccessStatus.APPROVED,
-      usage: { vacancy: 4, hr: 2, profile: 3, coverLetter: 2, fitAnalysis: 1, tokens: 500 },
-      limits: { vacancy: 17, hr: 10, profile: 5, coverLetter: 4, fitAnalysis: 3, tokens: 20_100 },
-      overrides: { vacancy: 15, hr: null, profile: 5, coverLetter: 4, fitAnalysis: 3, tokens: null },
+      usage: { vacancy: 4, hr: 2, profile: 3, coverLetter: 2, fitAnalysis: 1, formAnswers: 0, tokens: 500 },
+      limits: { vacancy: 17, hr: 10, profile: 5, coverLetter: 4, fitAnalysis: 3, formAnswers: 20, tokens: 20_100 },
+      overrides: { vacancy: 15, hr: null, profile: 5, coverLetter: 4, fitAnalysis: 3, formAnswers: null, tokens: null },
     });
     expect(result[1]).toEqual({
       id: "user_2",
@@ -102,9 +103,9 @@ describe("listAdminUsers", () => {
       email: "grace@example.com",
       role: Role.ADMIN,
       aiAccessStatus: AiAccessStatus.NOT_REQUESTED,
-      usage: { vacancy: 0, hr: 0, profile: 0, coverLetter: 0, fitAnalysis: 0, tokens: 0 },
-      limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 20, fitAnalysis: 30, tokens: 20_000 },
-      overrides: { vacancy: null, hr: null, profile: null, coverLetter: null, fitAnalysis: null, tokens: null },
+      usage: { vacancy: 0, hr: 0, profile: 0, coverLetter: 0, fitAnalysis: 0, formAnswers: 0, tokens: 0 },
+      limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 20, fitAnalysis: 30, formAnswers: 20, tokens: 20_000 },
+      overrides: { vacancy: null, hr: null, profile: null, coverLetter: null, fitAnalysis: null, formAnswers: null, tokens: null },
     });
   });
 });
@@ -162,6 +163,7 @@ describe("setAiUserLimitOverrides", () => {
       profileGenerationLimit: null,
       coverLetterGenerationLimit: null,
       fitAnalysisGenerationLimit: null,
+      formAnswersGenerationLimit: null,
       tokenLimit: null,
     });
 
@@ -176,6 +178,7 @@ describe("setAiUserLimitOverrides", () => {
         profileGenerationLimit: null,
         coverLetterGenerationLimit: null,
         fitAnalysisGenerationLimit: null,
+        formAnswersGenerationLimit: null,
         tokenLimit: null,
       },
       update: { vacancyGenerationLimit: 20 },
@@ -186,6 +189,7 @@ describe("setAiUserLimitOverrides", () => {
       profile: null,
       coverLetter: null,
       fitAnalysis: null,
+      formAnswers: null,
       tokens: null,
     });
   });

@@ -50,6 +50,7 @@ export async function listAdminUsers(): Promise<AdminUserDTO[]> {
             profileGenerationLimit: true,
             coverLetterGenerationLimit: true,
             fitAnalysisGenerationLimit: true,
+            formAnswersGenerationLimit: true,
             tokenLimit: true,
           },
         },
@@ -61,6 +62,7 @@ export async function listAdminUsers(): Promise<AdminUserDTO[]> {
             profileGenerationCount: true,
             coverLetterGenerationCount: true,
             fitAnalysisGenerationCount: true,
+            formAnswersGenerationCount: true,
             tokenCount: true,
             vacancyGenerationBonus: true,
             hrGenerationBonus: true,
@@ -88,6 +90,7 @@ export async function listAdminUsers(): Promise<AdminUserDTO[]> {
         profile: daily?.profileGenerationCount ?? 0,
         coverLetter: daily?.coverLetterGenerationCount ?? 0,
         fitAnalysis: daily?.fitAnalysisGenerationCount ?? 0,
+        formAnswers: daily?.formAnswersGenerationCount ?? 0,
         tokens: daily?.tokenCount ?? 0,
       },
       limits: {
@@ -98,6 +101,7 @@ export async function listAdminUsers(): Promise<AdminUserDTO[]> {
         profile: user.aiUserLimit?.profileGenerationLimit ?? globalLimits.profileGenerationLimit,
         coverLetter: user.aiUserLimit?.coverLetterGenerationLimit ?? globalLimits.coverLetterGenerationLimit,
         fitAnalysis: user.aiUserLimit?.fitAnalysisGenerationLimit ?? globalLimits.fitAnalysisGenerationLimit,
+        formAnswers: user.aiUserLimit?.formAnswersGenerationLimit ?? globalLimits.formAnswersGenerationLimit,
         tokens: (user.aiUserLimit?.tokenLimit ?? globalLimits.tokenLimit) + (daily?.tokenBonus ?? 0),
       },
       overrides: {
@@ -106,6 +110,7 @@ export async function listAdminUsers(): Promise<AdminUserDTO[]> {
         profile: user.aiUserLimit?.profileGenerationLimit ?? null,
         coverLetter: user.aiUserLimit?.coverLetterGenerationLimit ?? null,
         fitAnalysis: user.aiUserLimit?.fitAnalysisGenerationLimit ?? null,
+        formAnswers: user.aiUserLimit?.formAnswersGenerationLimit ?? null,
         tokens: user.aiUserLimit?.tokenLimit ?? null,
       },
     };
@@ -166,6 +171,7 @@ export type AiUserLimitOverridesInput = {
   profileGenerationLimit?: number | null;
   coverLetterGenerationLimit?: number | null;
   fitAnalysisGenerationLimit?: number | null;
+  formAnswersGenerationLimit?: number | null;
   tokenLimit?: number | null;
 };
 
@@ -191,6 +197,9 @@ export async function setAiUserLimitOverrides(
   if ("fitAnalysisGenerationLimit" in overrides) {
     updateData.fitAnalysisGenerationLimit = overrides.fitAnalysisGenerationLimit;
   }
+  if ("formAnswersGenerationLimit" in overrides) {
+    updateData.formAnswersGenerationLimit = overrides.formAnswersGenerationLimit;
+  }
   if ("tokenLimit" in overrides) updateData.tokenLimit = overrides.tokenLimit;
 
   try {
@@ -203,6 +212,7 @@ export async function setAiUserLimitOverrides(
         profileGenerationLimit: overrides.profileGenerationLimit ?? null,
         coverLetterGenerationLimit: overrides.coverLetterGenerationLimit ?? null,
         fitAnalysisGenerationLimit: overrides.fitAnalysisGenerationLimit ?? null,
+        formAnswersGenerationLimit: overrides.formAnswersGenerationLimit ?? null,
         tokenLimit: overrides.tokenLimit ?? null,
       },
       update: updateData,
@@ -214,6 +224,7 @@ export async function setAiUserLimitOverrides(
       profile: result.profileGenerationLimit,
       coverLetter: result.coverLetterGenerationLimit,
       fitAnalysis: result.fitAnalysisGenerationLimit,
+      formAnswers: result.formAnswersGenerationLimit,
       tokens: result.tokenLimit,
     };
   } catch (error) {

@@ -39,6 +39,7 @@ function globalLimits(overrides: Partial<AiGlobalLimitsDTO> = {}): AiGlobalLimit
     profileGenerationLimit: 50,
     coverLetterGenerationLimit: 20,
     fitAnalysisGenerationLimit: 30,
+    formAnswersGenerationLimit: 20,
     tokenLimit: 20_000,
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
@@ -101,6 +102,7 @@ describe("SettingsSection", () => {
         profileGenerationLimit: 50,
         coverLetterGenerationLimit: 20,
         fitAnalysisGenerationLimit: 30,
+        formAnswersGenerationLimit: 20,
         tokenLimit: 20_000,
       }),
     );
@@ -129,6 +131,7 @@ describe("SettingsSection", () => {
         profileGenerationLimit: 25,
         coverLetterGenerationLimit: 20,
         fitAnalysisGenerationLimit: 30,
+        formAnswersGenerationLimit: 20,
         tokenLimit: 20_000,
       }),
     );
@@ -157,6 +160,7 @@ describe("SettingsSection", () => {
         profileGenerationLimit: 50,
         coverLetterGenerationLimit: 35,
         fitAnalysisGenerationLimit: 30,
+        formAnswersGenerationLimit: 20,
         tokenLimit: 20_000,
       }),
     );
@@ -185,6 +189,7 @@ describe("SettingsSection", () => {
         profileGenerationLimit: 50,
         coverLetterGenerationLimit: 20,
         fitAnalysisGenerationLimit: 45,
+        formAnswersGenerationLimit: 20,
         tokenLimit: 20_000,
       }),
     );

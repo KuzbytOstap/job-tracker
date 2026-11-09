@@ -35,6 +35,7 @@ const USAGE = {
   profile: { used: 4, limit: 50, exhausted: false },
   coverLetter: { used: 1, limit: 20, exhausted: false },
   fitAnalysis: { used: 3, limit: 30, exhausted: false },
+  formAnswers: { used: 0, limit: 20, exhausted: false },
   tokens: { used: 500, limit: 20_000, exhausted: false },
 };
 
@@ -78,6 +79,7 @@ describe("GET /api/ai-usage", () => {
       profile: { ...USAGE.profile, pendingRequest: false },
       coverLetter: { ...USAGE.coverLetter, pendingRequest: false },
       fitAnalysis: { ...USAGE.fitAnalysis, pendingRequest: false },
+      formAnswers: { ...USAGE.formAnswers, pendingRequest: false },
       tokens: { ...USAGE.tokens, pendingRequest: false },
     });
     expect(getAiUsageStatusMock).toHaveBeenCalledWith("test-user-id");

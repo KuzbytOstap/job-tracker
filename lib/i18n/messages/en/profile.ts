@@ -21,6 +21,7 @@ export const profile = {
       profileLimit: "The daily profile AI limit is reached.",
       coverLetterLimit: "The daily cover letter limit is reached.",
       fitAnalysisLimit: "The daily fit analysis limit is reached.",
+      formAnswersLimit: "The daily form answers limit is reached.",
       tokenLimit: "The daily AI token limit is reached.",
       providerFailed: "The AI service didn't respond. Try again later.",
       noCvText: "Add the text of your primary CV first.",

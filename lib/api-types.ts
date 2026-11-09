@@ -283,6 +283,7 @@ export type AiUsageStatusResponse = {
   profile: AiQuotaStatus;
   coverLetter: AiQuotaStatus;
   fitAnalysis: AiQuotaStatus;
+  formAnswers: AiQuotaStatus;
   tokens: AiQuotaStatus;
 };
 
@@ -388,6 +389,7 @@ export type AdminQuotaAmounts = {
   profile: number;
   coverLetter: number;
   fitAnalysis: number;
+  formAnswers: number;
   tokens: number;
 };
 
@@ -397,6 +399,7 @@ export type AdminUserOverrides = {
   profile: number | null;
   coverLetter: number | null;
   fitAnalysis: number | null;
+  formAnswers: number | null;
   tokens: number | null;
 };
 
@@ -421,6 +424,7 @@ export type AiGlobalLimitsDTO = {
   profileGenerationLimit: number;
   coverLetterGenerationLimit: number;
   fitAnalysisGenerationLimit: number;
+  formAnswersGenerationLimit: number;
   tokenLimit: number;
   updatedAt: string;
 };

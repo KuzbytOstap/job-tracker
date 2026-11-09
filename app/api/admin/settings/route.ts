@@ -15,6 +15,7 @@ const settingsBodySchema = z
     profileGenerationLimit: z.number().int().nonnegative().optional(),
     coverLetterGenerationLimit: z.number().int().nonnegative().optional(),
     fitAnalysisGenerationLimit: z.number().int().nonnegative().optional(),
+    formAnswersGenerationLimit: z.number().int().nonnegative().optional(),
     tokenLimit: z.number().int().nonnegative().optional(),
   })
   .strict();
@@ -25,6 +26,7 @@ function toDTO(limits: {
   profileGenerationLimit: number;
   coverLetterGenerationLimit: number;
   fitAnalysisGenerationLimit: number;
+  formAnswersGenerationLimit: number;
   tokenLimit: number;
   updatedAt: Date;
 }): AiGlobalLimitsDTO {
@@ -34,6 +36,7 @@ function toDTO(limits: {
     profileGenerationLimit: limits.profileGenerationLimit,
     coverLetterGenerationLimit: limits.coverLetterGenerationLimit,
     fitAnalysisGenerationLimit: limits.fitAnalysisGenerationLimit,
+    formAnswersGenerationLimit: limits.formAnswersGenerationLimit,
     tokenLimit: limits.tokenLimit,
     updatedAt: limits.updatedAt.toISOString(),
   };

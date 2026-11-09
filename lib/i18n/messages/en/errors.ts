@@ -19,6 +19,7 @@ export const errors = {
     profileLimit: "The daily profile AI limit is reached.",
     coverLetterLimit: "The daily cover letter limit is reached.",
     fitAnalysisLimit: "The daily fit analysis limit is reached.",
+    formAnswersLimit: "The daily form answers limit is reached.",
     cvNotPdf: "Only PDF files are accepted.",
     cvTooLarge: "The file is over 4 MB.",
     cvLimit: "You've reached the limit of stored CVs.",

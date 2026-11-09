@@ -15,6 +15,7 @@ function usage(overrides: Partial<AiUsageStatusResponse> = {}): AiUsageStatusRes
     profile: { used: 0, limit: 50, exhausted: false, pendingRequest: false },
     coverLetter: { used: 0, limit: 20, exhausted: false, pendingRequest: false },
     fitAnalysis: { used: 0, limit: 30, exhausted: false, pendingRequest: false },
+    formAnswers: { used: 0, limit: 20, exhausted: false, pendingRequest: false },
     tokens: { used: 0, limit: 20_000, exhausted: false, pendingRequest: false },
     ...overrides,
   };

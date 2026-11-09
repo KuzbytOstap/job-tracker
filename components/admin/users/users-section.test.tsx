@@ -44,9 +44,9 @@ function adminUser(overrides: Partial<AdminUserDTO> = {}): AdminUserDTO {
     email: "ada@example.com",
     role: "USER",
     aiAccessStatus: "APPROVED",
-    usage: { vacancy: 3, hr: 1, profile: 4, coverLetter: 2, fitAnalysis: 6, tokens: 400 },
-    limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 20, fitAnalysis: 30, tokens: 20_000 },
-    overrides: { vacancy: null, hr: null, profile: null, coverLetter: null, fitAnalysis: null, tokens: null },
+    usage: { vacancy: 3, hr: 1, profile: 4, coverLetter: 2, fitAnalysis: 6, formAnswers: 0, tokens: 400 },
+    limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 20, fitAnalysis: 30, formAnswers: 20, tokens: 20_000 },
+    overrides: { vacancy: null, hr: null, profile: null, coverLetter: null, fitAnalysis: null, formAnswers: null, tokens: null },
     ...overrides,
   };
 }
@@ -58,6 +58,7 @@ function globalLimits(overrides: Partial<AiGlobalLimitsDTO> = {}): AiGlobalLimit
     profileGenerationLimit: 50,
     coverLetterGenerationLimit: 20,
     fitAnalysisGenerationLimit: 30,
+    formAnswersGenerationLimit: 20,
     tokenLimit: 20_000,
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
@@ -133,8 +134,8 @@ describe("UsersSection", () => {
     getAdminUsersMock.mockResolvedValue({
       users: [
         adminUser({
-          limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 5, fitAnalysis: 30, tokens: 20_000 },
-          overrides: { vacancy: null, hr: null, profile: null, coverLetter: 5, fitAnalysis: null, tokens: null },
+          limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 5, fitAnalysis: 30, formAnswers: 20, tokens: 20_000 },
+          overrides: { vacancy: null, hr: null, profile: null, coverLetter: 5, fitAnalysis: null, formAnswers: null, tokens: null },
         }),
       ],
     });
@@ -160,8 +161,8 @@ describe("UsersSection", () => {
     getAdminUsersMock.mockResolvedValue({
       users: [
         adminUser({
-          limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 20, fitAnalysis: 3, tokens: 20_000 },
-          overrides: { vacancy: null, hr: null, profile: null, coverLetter: null, fitAnalysis: 3, tokens: null },
+          limits: { vacancy: 10, hr: 10, profile: 50, coverLetter: 20, fitAnalysis: 3, formAnswers: 20, tokens: 20_000 },
+          overrides: { vacancy: null, hr: null, profile: null, coverLetter: null, fitAnalysis: 3, formAnswers: null, tokens: null },
         }),
       ],
     });
@@ -201,6 +202,7 @@ describe("UsersSection", () => {
       profile: null,
       coverLetter: 7,
       fitAnalysis: null,
+      formAnswers: null,
       tokens: null,
     });
 
@@ -220,6 +222,7 @@ describe("UsersSection", () => {
         profileGenerationLimit: null,
         coverLetterGenerationLimit: 7,
         fitAnalysisGenerationLimit: null,
+        formAnswersGenerationLimit: null,
         tokenLimit: null,
       }),
     );
@@ -235,6 +238,7 @@ describe("UsersSection", () => {
       profile: null,
       coverLetter: null,
       fitAnalysis: 4,
+      formAnswers: null,
       tokens: null,
     });
 
@@ -254,6 +258,7 @@ describe("UsersSection", () => {
         profileGenerationLimit: null,
         coverLetterGenerationLimit: null,
         fitAnalysisGenerationLimit: 4,
+        formAnswersGenerationLimit: null,
         tokenLimit: null,
       }),
     );

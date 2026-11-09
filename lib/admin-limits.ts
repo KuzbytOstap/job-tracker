@@ -1,4 +1,4 @@
-export type QuotaField = "vacancy" | "hr" | "profile" | "coverLetter" | "fitAnalysis" | "tokens";
+export type QuotaField = "vacancy" | "hr" | "profile" | "coverLetter" | "fitAnalysis" | "formAnswers" | "tokens";
 
 /**
  * Decomposes a user's effective limit for one quota field back into its

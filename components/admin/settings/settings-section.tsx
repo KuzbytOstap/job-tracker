@@ -20,6 +20,7 @@ type FieldKey =
   | "profileGenerationLimit"
   | "coverLetterGenerationLimit"
   | "fitAnalysisGenerationLimit"
+  | "formAnswersGenerationLimit"
   | "tokenLimit";
 
 const FIELD_CONFIG: Array<{ key: FieldKey; labelKey: MessageKey; descriptionKey: MessageKey }> = [
@@ -36,6 +37,11 @@ const FIELD_CONFIG: Array<{ key: FieldKey; labelKey: MessageKey; descriptionKey:
     labelKey: "admin.limits.fitAnalysisField",
     descriptionKey: "admin.settings.fitAnalysisDescription",
   },
+  {
+    key: "formAnswersGenerationLimit",
+    labelKey: "admin.limits.formAnswersField",
+    descriptionKey: "admin.settings.formAnswersDescription",
+  },
   { key: "tokenLimit", labelKey: "admin.limits.tokensField", descriptionKey: "admin.settings.tokensDescription" },
 ];
 
@@ -46,6 +52,7 @@ function toValues(limits: AiGlobalLimitsDTO): Record<FieldKey, string> {
     profileGenerationLimit: String(limits.profileGenerationLimit),
     coverLetterGenerationLimit: String(limits.coverLetterGenerationLimit),
     fitAnalysisGenerationLimit: String(limits.fitAnalysisGenerationLimit),
+    formAnswersGenerationLimit: String(limits.formAnswersGenerationLimit),
     tokenLimit: String(limits.tokenLimit),
   };
 }
@@ -88,6 +95,7 @@ export function SettingsSection() {
         profileGenerationLimit: Number(values.profileGenerationLimit),
         coverLetterGenerationLimit: Number(values.coverLetterGenerationLimit),
         fitAnalysisGenerationLimit: Number(values.fitAnalysisGenerationLimit),
+        formAnswersGenerationLimit: Number(values.formAnswersGenerationLimit),
         tokenLimit: Number(values.tokenLimit),
       },
       {

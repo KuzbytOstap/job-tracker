@@ -23,6 +23,7 @@ export const profile: Messages["profile"] = {
       profileLimit: "Досягнуто денний ліміт AI для профілю.",
       coverLetterLimit: "Досягнуто денний ліміт листів.",
       fitAnalysisLimit: "Досягнуто денний ліміт аналізів відповідності.",
+      formAnswersLimit: "Досягнуто денний ліміт відповідей у формах.",
       tokenLimit: "Досягнуто денний ліміт AI-токенів.",
       providerFailed: "AI-сервіс не відповів. Спробуйте пізніше.",
       noCvText: "Спершу додайте текст основного CV.",

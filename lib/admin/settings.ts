@@ -11,6 +11,7 @@ export type AiGlobalLimitsInput = {
   profileGenerationLimit?: number;
   coverLetterGenerationLimit?: number;
   fitAnalysisGenerationLimit?: number;
+  formAnswersGenerationLimit?: number;
   tokenLimit?: number;
 };
 
