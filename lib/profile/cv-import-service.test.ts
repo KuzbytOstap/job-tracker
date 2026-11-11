@@ -19,7 +19,15 @@ vi.mock("@/lib/profile/run-profile-ai", () => ({
 
 import { importCvForUpload, importCvText } from "@/lib/profile/cv-import-service";
 
-const IDENTITY = { firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", phone: null, city: "Lviv" };
+const IDENTITY = {
+  firstName: "Ada",
+  lastName: "Lovelace",
+  email: "ada@example.com",
+  phone: null,
+  city: "Lviv",
+  linkedin: null,
+  languages: [],
+};
 
 beforeEach(() => {
   mocks.getCv.mockReset();
@@ -53,8 +61,62 @@ describe("importCvText", () => {
     expect(mocks.setCvText).toHaveBeenCalledWith("user_1", "cv_1", "CV text");
     expect(result).toEqual({
       status: "extracted",
-      identity: { firstName: "Ada", lastName: null, email: "ada@example.com", phone: null, city: "Lviv" },
+      identity: { firstName: "Ada", lastName: null, email: "ada@example.com", phone: null, city: "Lviv", linkedin: null, languages: [] },
     });
+  });
+
+  it("keeps valid unique languages from the CV and drops the rest", async () => {
+    mocks.runProfileOperation.mockResolvedValue({
+      ok: true,
+      result: {
+        text: "CV text",
+        identity: {
+          ...IDENTITY,
+          languages: [
+            { language: " English ", level: "B2" },
+            { language: "english", level: "C1" },
+            { language: "Ukrainian", level: "NATIVE" },
+            { language: "Polish", level: "fluent" },
+            { language: "", level: "A2" },
+          ],
+        },
+      },
+    });
+
+    const result = await importCvText("user_1", "cv_1");
+
+    expect(result.status === "extracted" ? result.identity.languages : undefined).toEqual([
+      { language: "English", level: "B2" },
+      { language: "Ukrainian", level: "NATIVE" },
+    ]);
+  });
+
+  it("takes the LinkedIn link from the PDF when the CV shows only a LinkedIn label", async () => {
+    mocks.getCvFile.mockResolvedValue({
+      fileName: "cv.pdf",
+      bytes: Buffer.from("<</S/URI/URI(https://example.com)>> <</S/URI/URI(https://www.linkedin.com/in/ada)>>", "latin1"),
+    });
+    mocks.runProfileOperation.mockResolvedValue({ ok: true, result: { text: "CV text", identity: IDENTITY } });
+
+    const result = await importCvText("user_1", "cv_1");
+
+    expect(result.status === "extracted" ? result.identity.linkedin : undefined).toBe("https://www.linkedin.com/in/ada");
+  });
+
+  it("keeps only a LinkedIn profile link and adds https when the CV omits it", async () => {
+    const cases: Array<[string | null, string | null]> = [
+      ["linkedin.com/in/ada", "https://linkedin.com/in/ada"],
+      ["https://www.linkedin.com/in/ada/", "https://www.linkedin.com/in/ada/"],
+      ["https://pl.linkedin.com/in/ada", "https://pl.linkedin.com/in/ada"],
+      ["github.com/ada", null],
+      ["Ada Lovelace", null],
+      [null, null],
+    ];
+    for (const [raw, expected] of cases) {
+      mocks.runProfileOperation.mockResolvedValue({ ok: true, result: { text: "CV text", identity: { ...IDENTITY, linkedin: raw } } });
+      const result = await importCvText("user_1", "cv_1");
+      expect(result.status === "extracted" ? result.identity.linkedin : undefined).toBe(expected);
+    }
   });
 
   it("returns skipped with the reason and stores nothing when AI access is missing", async () => {

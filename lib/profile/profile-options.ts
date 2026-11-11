@@ -1,4 +1,4 @@
-import type { LanguageLevelValue, StartAvailabilityValue } from "@/lib/api-types";
+import type { LanguageLevelValue, SalutationValue, StartAvailabilityValue } from "@/lib/api-types";
 
 export const LANGUAGE_LEVEL_VALUES = [
   "A1",
@@ -33,3 +33,25 @@ export const LANGUAGE_SUGGESTIONS = [
   "Dutch",
   "Portuguese",
 ] as const;
+
+export const CV_LABEL_SUGGESTIONS = [
+  "Frontend",
+  "React",
+  "React Native",
+  "Mobile",
+  "Full Stack",
+  "Backend",
+  "Node.js",
+  "iOS",
+  "Android",
+  "QA",
+  "DevOps",
+  "Data",
+  "UI/UX Design",
+  "Product Manager",
+  "Project Manager",
+] as const;
+
+export const CV_LANGUAGE_SUGGESTIONS = ["en", "uk", "pl", "de"] as const;
+
+export const SALUTATION_VALUES = ["MR", "MRS", "MS"] as const satisfies readonly SalutationValue[];

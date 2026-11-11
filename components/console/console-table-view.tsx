@@ -8,6 +8,7 @@ import { FitMismatchChip } from "@/components/applications/fit-mismatch-chip";
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { getVisibleReviewReasons } from "@/lib/review-reasons";
 import { TestTaskChip } from "@/components/applications/test-task-chip";
+import { DraftChip } from "@/components/applications/draft-chip";
 import { formatExactDateTime, formatRelativeDate } from "@/lib/relative-date";
 import type { ApplicationListItemDTO } from "@/lib/api-types";
 
@@ -93,6 +94,7 @@ export function ConsoleTableView({ applications, onSelectApplication }: ConsoleT
                 </td>
                 <td className="px-3 py-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {application.isDraft && <DraftChip />}
                     {application.hasTestTask && <TestTaskChip done={application.testTaskDone} />}
                     <ReviewChip reasons={getVisibleReviewReasons(application)} />
                     <FitMismatchChip count={application.fitMismatchCount} />

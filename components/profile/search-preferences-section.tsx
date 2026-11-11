@@ -36,6 +36,7 @@ import {
 const NO_PERIOD = "NONE";
 const NO_CURRENCY = "NONE";
 const NO_START = "NONE";
+const NO_VISA = "NONE";
 const LANGUAGE_LIST_ID = "profile-language-suggestions";
 
 const START_LABEL_KEYS: Record<StartAvailabilityValue, MessageKey> = {
@@ -136,6 +137,12 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
     ...START_AVAILABILITY_VALUES.map((value) => ({ value, label: t(START_LABEL_KEYS[value]) })),
   ];
 
+  const visaItems = [
+    { value: NO_VISA, label: t("profile.search.visaNotSet") },
+    { value: "NO", label: t("profile.search.visaNo") },
+    { value: "YES", label: t("profile.search.visaYes") },
+  ];
+
   const levelItems = LANGUAGE_LEVEL_VALUES.map((value: LanguageLevelValue) => ({
     value,
     label: value === "NATIVE" ? t("profile.search.levelNative") : value,
@@ -231,31 +238,58 @@ export function SearchPreferencesSection({ profile }: { profile: ProfileDTO }) {
           </Field>
         </div>
 
-        <Field className="sm:max-w-64">
-          <FieldLabel htmlFor="profile-startAvailability">{t("profile.search.startAvailability")}</FieldLabel>
-          <Controller
-            control={control}
-            name="startAvailability"
-            render={({ field }) => (
-              <Select
-                value={field.value === "" ? NO_START : field.value}
-                items={startItems}
-                onValueChange={(next) => field.onChange(next === NO_START ? "" : next)}
-              >
-                <SelectTrigger id="profile-startAvailability" className="h-11 w-full sm:h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {startItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="profile-startAvailability">{t("profile.search.startAvailability")}</FieldLabel>
+            <Controller
+              control={control}
+              name="startAvailability"
+              render={({ field }) => (
+                <Select
+                  value={field.value === "" ? NO_START : field.value}
+                  items={startItems}
+                  onValueChange={(next) => field.onChange(next === NO_START ? "" : next)}
+                >
+                  <SelectTrigger id="profile-startAvailability" className="h-11 w-full sm:h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {startItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="profile-visaSponsorship">{t("profile.search.visaSponsorship")}</FieldLabel>
+            <Controller
+              control={control}
+              name="visaSponsorship"
+              render={({ field }) => (
+                <Select
+                  value={field.value === "" ? NO_VISA : field.value}
+                  items={visaItems}
+                  onValueChange={(next) => field.onChange(next === NO_VISA ? "" : next)}
+                >
+                  <SelectTrigger id="profile-visaSponsorship" className="h-11 w-full sm:h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {visaItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          </Field>
+        </div>
 
         <FieldSet>
           <FieldLegend variant="label">{t("profile.search.languages")}</FieldLegend>

@@ -33,6 +33,9 @@ function row(overrides: Record<string, unknown> = {}) {
     workFormats: [],
     languages: [],
     startAvailability: null,
+    needsVisaSponsorship: null,
+    linkedinUrl: null,
+    salutation: null,
     coverLetterPrompt: null,
     ...overrides,
   };
@@ -61,6 +64,9 @@ describe("getProfile", () => {
       workFormats: [],
       languages: [],
       startAvailability: null,
+      needsVisaSponsorship: null,
+      linkedinUrl: null,
+      salutation: null,
       coverLetterPrompt: null,
       defaultCoverLetterPrompt: DEFAULT_COVER_LETTER_PROMPT,
     });

@@ -46,6 +46,7 @@ export const APPLICATION_LIST_ITEM_SELECT = {
   suggestedPlatformName: true,
   link: true,
   status: true,
+  isDraft: true,
   hasTestTask: true,
   testTaskDone: true,
   salaryExpectation: true,

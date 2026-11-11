@@ -21,6 +21,9 @@ const EMPTY_PROFILE: ProfileDTO = {
   workFormats: [],
   languages: [],
   startAvailability: null,
+  needsVisaSponsorship: null,
+  linkedinUrl: null,
+  salutation: null,
   coverLetterPrompt: null,
   defaultCoverLetterPrompt: "Default prompt",
 };
@@ -31,6 +34,8 @@ const FULL_PROFILE: ProfileDTO = {
   lastName: "Lovelace",
   contactEmail: "ada@example.com",
   phone: "+380 50 000 0000",
+  linkedinUrl: "https://www.linkedin.com/in/ada",
+  salutation: "MS",
   address: { street: "1 Main St", postalCode: "79000", city: "Lviv", region: "Lviv", country: "Ukraine" },
   salary: { amount: 5000, currency: "USD", period: "MONTH" },
   employmentTypes: ["FULL_TIME", "CONTRACT"],
@@ -42,10 +47,12 @@ const FULL_PROFILE: ProfileDTO = {
 describe("personal form values", () => {
   it("turns a profile with nulls into empty strings", () => {
     expect(personalFormValuesFromProfile(EMPTY_PROFILE)).toEqual({
+      salutation: "",
       firstName: "",
       lastName: "",
       contactEmail: "",
       phone: "",
+      linkedinUrl: "",
       street: "",
       postalCode: "",
       city: "",
@@ -58,10 +65,12 @@ describe("personal form values", () => {
     const values = personalFormValuesFromProfile(FULL_PROFILE);
 
     expect(personalFormValuesToPayload(values)).toEqual({
+      salutation: "MS",
       firstName: "Ada",
       lastName: "Lovelace",
       contactEmail: "ada@example.com",
       phone: "+380 50 000 0000",
+      linkedinUrl: "https://www.linkedin.com/in/ada",
       address: { street: "1 Main St", postalCode: "79000", city: "Lviv", region: "Lviv", country: "Ukraine" },
     });
   });
@@ -85,6 +94,14 @@ describe("personal form values", () => {
     expect(personalFormSchema.safeParse({ ...base, contactEmail: "not-an-email" }).success).toBe(false);
   });
 
+  it("accepts only a full link for LinkedIn", () => {
+    const base = personalFormValuesFromProfile(EMPTY_PROFILE);
+
+    expect(personalFormSchema.safeParse({ ...base, linkedinUrl: "" }).success).toBe(true);
+    expect(personalFormSchema.safeParse({ ...base, linkedinUrl: "https://www.linkedin.com/in/ada" }).success).toBe(true);
+    expect(personalFormSchema.safeParse({ ...base, linkedinUrl: "linkedin.com/in/ada" }).success).toBe(false);
+  });
+
   it("rejects a value over the length limit", () => {
     const base = personalFormValuesFromProfile(EMPTY_PROFILE);
 
@@ -102,6 +119,7 @@ describe("search form values", () => {
       workFormats: [],
       languages: [],
       startAvailability: "",
+      visaSponsorship: "",
     });
   });
 
@@ -115,6 +133,7 @@ describe("search form values", () => {
       workFormats: ["REMOTE"],
       languages: [{ language: "English", level: "C1" }],
       startAvailability: "TWO_WEEKS",
+      needsVisaSponsorship: null,
     });
   });
 
@@ -177,6 +196,8 @@ describe("search form values", () => {
       false,
     );
     expect(searchFormSchema.safeParse({ ...base, startAvailability: "TOMORROW" }).success).toBe(false);
+    expect(searchFormValuesToPayload({ ...base, visaSponsorship: "NO" }).needsVisaSponsorship).toBe(false);
+    expect(searchFormValuesToPayload({ ...base, visaSponsorship: "YES" }).needsVisaSponsorship).toBe(true);
     expect(
       searchFormValuesToPayload({ ...base, languages: [{ language: " Polish ", level: "A2" }] }),
     ).toMatchObject({ languages: [{ language: "Polish", level: "A2" }], startAvailability: null });

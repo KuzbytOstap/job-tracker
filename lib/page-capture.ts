@@ -69,6 +69,8 @@ export const pageCaptureSchema = z
     pageText: z.string().max(300_000),
     jsonLd: z.array(z.string().max(100_000)).max(5).optional(),
     confirmNotVacancy: z.boolean().optional(),
+    draft: z.boolean().optional(),
+    fitAnalysis: z.unknown().optional(),
   })
   .strict();
 

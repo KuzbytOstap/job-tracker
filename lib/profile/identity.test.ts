@@ -13,6 +13,9 @@ const EMPTY_PROFILE: ProfileDTO = {
   workFormats: [],
   languages: [],
   startAvailability: null,
+  needsVisaSponsorship: null,
+  linkedinUrl: null,
+  salutation: null,
   coverLetterPrompt: null,
   defaultCoverLetterPrompt: "Default",
 };
@@ -23,6 +26,11 @@ const SUGGESTIONS: CvIdentitySuggestionsDTO = {
   email: "ada@example.com",
   phone: "+380 50 000 0000",
   city: "Lviv",
+  linkedin: "https://www.linkedin.com/in/ada",
+  languages: [
+    { language: "English", level: "B2" },
+    { language: "Ukrainian", level: "NATIVE" },
+  ],
 };
 
 const ALL_UNCHECKED: Record<IdentityFieldKey, boolean> = {
@@ -31,21 +39,31 @@ const ALL_UNCHECKED: Record<IdentityFieldKey, boolean> = {
   contactEmail: false,
   phone: false,
   city: false,
+  linkedinUrl: false,
+  languages: false,
 };
 
 describe("buildIdentityRows", () => {
   it("proposes every field that the CV gave and the profile lacks, all ticked by default", () => {
     const rows = buildIdentityRows(SUGGESTIONS, EMPTY_PROFILE);
 
-    expect(rows.map((row) => row.key)).toEqual(["firstName", "lastName", "contactEmail", "phone", "city"]);
+    expect(rows.map((row) => row.key)).toEqual(["firstName", "lastName", "contactEmail", "phone", "city", "linkedinUrl", "languages"]);
     expect(rows.every((row) => row.defaultChecked)).toBe(true);
     expect(rows.every((row) => row.current === null)).toBe(true);
   });
 
   it("leaves out fields the CV did not give and fields that already match the profile", () => {
     const rows = buildIdentityRows(
-      { ...SUGGESTIONS, lastName: null, phone: "   " },
-      { ...EMPTY_PROFILE, firstName: "Ada", address: { ...EMPTY_PROFILE.address, city: " Lviv " } },
+      { ...SUGGESTIONS, lastName: null, phone: "   ", linkedin: null },
+      {
+        ...EMPTY_PROFILE,
+        firstName: "Ada",
+        address: { ...EMPTY_PROFILE.address, city: " Lviv " },
+        languages: [
+          { language: "english", level: "B2" },
+          { language: "Ukrainian", level: "NATIVE" },
+        ],
+      },
     );
 
     expect(rows.map((row) => row.key)).toEqual(["contactEmail"]);
@@ -59,7 +77,15 @@ describe("buildIdentityRows", () => {
   });
 
   it("returns nothing when no suggestion adds anything", () => {
-    const empty: CvIdentitySuggestionsDTO = { firstName: null, lastName: null, email: null, phone: null, city: null };
+    const empty: CvIdentitySuggestionsDTO = {
+      firstName: null,
+      lastName: null,
+      email: null,
+      phone: null,
+      city: null,
+      linkedin: null,
+      languages: [],
+    };
 
     expect(buildIdentityRows(empty, EMPTY_PROFILE)).toEqual([]);
   });
@@ -78,6 +104,28 @@ describe("identityPatch", () => {
     const rows = buildIdentityRows(SUGGESTIONS, EMPTY_PROFILE);
 
     expect(identityPatch(rows, ALL_UNCHECKED)).toEqual({});
+  });
+
+  it("replaces the profile languages with the ticked CV languages", () => {
+    const rows = buildIdentityRows(SUGGESTIONS, {
+      ...EMPTY_PROFILE,
+      languages: [{ language: "English", level: "B1" }],
+    });
+
+    expect(rows.find((row) => row.key === "languages")).toMatchObject({
+      suggested: "English B2, Ukrainian NATIVE",
+      current: "English B1",
+      defaultChecked: false,
+    });
+    expect(identityPatch(rows, { ...ALL_UNCHECKED, languages: true })).toEqual({ languages: SUGGESTIONS.languages });
+  });
+
+  it("puts a ticked LinkedIn link at the top level of the patch", () => {
+    const rows = buildIdentityRows(SUGGESTIONS, EMPTY_PROFILE);
+
+    expect(identityPatch(rows, { ...ALL_UNCHECKED, linkedinUrl: true })).toEqual({
+      linkedinUrl: "https://www.linkedin.com/in/ada",
+    });
   });
 
   it("never includes a field that was not proposed even if it is marked", () => {

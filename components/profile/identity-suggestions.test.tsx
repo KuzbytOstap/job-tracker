@@ -21,6 +21,9 @@ const EMPTY_PROFILE: ProfileDTO = {
   workFormats: [],
   languages: [],
   startAvailability: null,
+  needsVisaSponsorship: null,
+  linkedinUrl: null,
+  salutation: null,
   coverLetterPrompt: null,
   defaultCoverLetterPrompt: "Default",
 };
@@ -35,6 +38,8 @@ const SUGGESTIONS: CvIdentitySuggestionsDTO = {
   email: "ada@example.com",
   phone: null,
   city: "Lviv",
+  linkedin: null,
+  languages: [],
 };
 
 function renderSuggestions(profile: ProfileDTO, suggestions: CvIdentitySuggestionsDTO = SUGGESTIONS) {
@@ -95,7 +100,15 @@ describe("IdentitySuggestions", () => {
 
   it("says there is nothing to add and offers only a close button when no suggestion differs", async () => {
     const user = userEvent.setup();
-    const empty: CvIdentitySuggestionsDTO = { firstName: null, lastName: null, email: null, phone: null, city: null };
+    const empty: CvIdentitySuggestionsDTO = {
+      firstName: null,
+      lastName: null,
+      email: null,
+      phone: null,
+      city: null,
+      linkedin: null,
+      languages: [],
+    };
     const { onApply, onDismiss } = renderSuggestions(EMPTY_PROFILE, empty);
 
     expect(screen.getByText("Nothing new to add from this CV.")).toBeInTheDocument();

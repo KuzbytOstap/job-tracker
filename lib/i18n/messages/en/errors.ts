@@ -11,6 +11,8 @@ export const errors = {
   saveFailed: "Couldn't save changes. Try again.",
   statusUpdateFailed: "Couldn't update the status. Try again.",
   reactivateFailed: "Couldn't mark this application as active. Try again.",
+  markSentFailed: "Couldn't mark this application as sent. Try again.",
+  revertDraftFailed: "Couldn't move this application back to draft. Try again.",
   codes: {
     aiAccessRequired: "AI access isn't approved yet.",
     aiSuspended: "AI access is suspended.",

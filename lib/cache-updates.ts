@@ -27,6 +27,7 @@ export function toApplicationListItem(application: ApplicationDTO): ApplicationL
     suggestedPlatformName: application.suggestedPlatformName,
     link: application.link,
     status: application.status,
+    isDraft: application.isDraft,
     effectiveStatus: application.effectiveStatus,
     isAutoIgnored: application.isAutoIgnored,
     hasTestTask: application.hasTestTask,

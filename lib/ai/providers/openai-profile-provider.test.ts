@@ -17,7 +17,15 @@ import { OpenAIProfileAiProvider } from "@/lib/ai/providers/openai-profile-provi
 
 const CV_INPUT = { fileName: "cv.pdf", pdfBase64: "QUJD" };
 
-const IDENTITY = { firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", phone: null, city: "Lviv" };
+const IDENTITY = {
+  firstName: "Ada",
+  lastName: "Lovelace",
+  email: "ada@example.com",
+  phone: null,
+  city: "Lviv",
+  linkedin: null,
+  languages: [],
+};
 
 function completed(outputParsed: unknown, usage = { input_tokens: 100, output_tokens: 20, total_tokens: 120 }) {
   return { status: "completed", output_parsed: outputParsed, usage };

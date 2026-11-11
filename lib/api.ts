@@ -23,6 +23,7 @@ import type {
   CvDTO,
   CoverLetterGenerationDTO,
   FitAnalysisOutcomeDTO,
+  MarkSubmittedResponse,
   CvSuggestionsResponseDTO,
   GenerateCoverLetterPayload,
   CvUpdateHintDTO,
@@ -133,6 +134,14 @@ export function deleteApplication(id: string): Promise<DeleteResponse> {
  */
 export function generateHrQuestions(id: string): Promise<ApplicationDTO> {
   return request<ApplicationDTO>(`/api/applications/${id}/hr-questions`, { method: "POST" });
+}
+
+export function markApplicationSubmitted(id: string): Promise<MarkSubmittedResponse> {
+  return request<MarkSubmittedResponse>(`/api/applications/${id}/submitted`, { method: "POST" });
+}
+
+export function revertApplicationToDraft(id: string): Promise<MarkSubmittedResponse> {
+  return request<MarkSubmittedResponse>(`/api/applications/${id}/draft`, { method: "POST" });
 }
 
 export function analyzeApplicationFit(id: string): Promise<FitAnalysisOutcomeDTO> {

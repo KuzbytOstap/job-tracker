@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Pencil } from "lucide-react";
+import { ExternalLink, Pencil, Undo2 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { PlatformBadge } from "@/components/dashboard/platform-badge";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { TestTaskChip } from "@/components/applications/test-task-chip";
+import { DraftChip } from "@/components/applications/draft-chip";
 import { ReviewReminder } from "@/components/applications/review-reminder";
 import { StatusPipeline } from "@/components/applications/status-pipeline";
 import { TestTaskBranch } from "@/components/applications/test-task-branch";
@@ -22,6 +23,8 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { formatExactDateTime, formatRelativeDate } from "@/lib/relative-date";
 import { DeleteApplicationDialog } from "@/components/applications/delete-application-dialog";
 import { useReactivateApplication } from "@/hooks/use-reactivate-application";
+import { useMarkApplicationSent } from "@/hooks/use-mark-application-sent";
+import { useRevertApplicationToDraft } from "@/hooks/use-revert-application-to-draft";
 import { useAiAccessStatus } from "@/hooks/use-ai-access-status";
 import { useAutoIgnoreSettings } from "@/hooks/use-auto-ignore-settings";
 import { useAiUsageStatus } from "@/hooks/use-ai-usage-status";
@@ -88,10 +91,24 @@ export function ApplicationDetailView({ application, onEdit, onDeleted }: Applic
   const { t, rich, locale } = useI18n();
   const dateLocale = DATE_FNS_LOCALES[locale];
   const reactivateMutation = useReactivateApplication();
+  const markSentMutation = useMarkApplicationSent();
+  const revertDraftMutation = useRevertApplicationToDraft();
   const autoIgnoreSettings = useAutoIgnoreSettings();
   const autoIgnoreDays = autoIgnoreSettings.data?.autoIgnoreAfterDays ?? AUTO_IGNORE_AFTER_DAYS;
   const aiAccess = useAiAccessStatus();
   const aiUsage = useAiUsageStatus(aiAccess.data?.status === AiAccessStatus.APPROVED);
+
+  function handleMarkSent() {
+    markSentMutation.mutate(application.id, {
+      onSuccess: () => toast.success(t("detail.draft.markedSent", { company: application.company })),
+    });
+  }
+
+  function handleRevertDraft() {
+    revertDraftMutation.mutate(application.id, {
+      onSuccess: () => toast.success(t("detail.draft.reverted", { company: application.company })),
+    });
+  }
 
   function handleReactivate() {
     reactivateMutation.mutate(application.id, {
@@ -119,6 +136,7 @@ export function ApplicationDetailView({ application, onEdit, onDeleted }: Applic
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <PlatformBadge platform={application.platform} customPlatform={application.customPlatform} />
               <StatusBadge status={application.effectiveStatus} />
+              {application.isDraft && <DraftChip />}
               {application.hasTestTask && <TestTaskChip done={application.testTaskDone} />}
             </div>
           </div>
@@ -130,6 +148,38 @@ export function ApplicationDetailView({ application, onEdit, onDeleted }: Applic
       </div>
 
       <ReviewReminder application={application} />
+
+      {!application.isDraft && application.status === "APPLIED" && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={revertDraftMutation.isPending}
+            aria-busy={revertDraftMutation.isPending}
+            onClick={handleRevertDraft}
+          >
+            <Undo2 data-icon="inline-start" />
+            {revertDraftMutation.isPending ? t("detail.draft.reverting") : t("detail.draft.revert")}
+          </Button>
+        </div>
+      )}
+
+      {application.isDraft && (
+        <div className="rounded-lg border border-dashed border-[var(--gh-border-strong,var(--border))] bg-[var(--gh-surface-subtle,var(--muted))] p-3">
+          <p className="text-sm text-[var(--gh-text,var(--foreground))]">{t("detail.draft.message")}</p>
+          <Button
+            type="button"
+            size="sm"
+            className="mt-3"
+            disabled={markSentMutation.isPending}
+            aria-busy={markSentMutation.isPending}
+            onClick={handleMarkSent}
+          >
+            {markSentMutation.isPending ? t("detail.draft.marking") : t("detail.draft.markSent")}
+          </Button>
+        </div>
+      )}
 
       {application.isAutoIgnored && (
         <div className="rounded-lg border border-dashed border-[var(--gh-border-strong,var(--border))] bg-[var(--gh-surface-subtle,var(--muted))] p-3">

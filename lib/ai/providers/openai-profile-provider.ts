@@ -5,12 +5,18 @@ import { getOpenAIClient, OpenAIConfigurationError } from "@/lib/ai/openai-clien
 import {
   ProfileAiProviderError,
   contextScoreResultSchema,
+  submitOutcomeResultSchema,
+  quickFitResultSchema,
+  SUBMIT_OUTCOMES,
   coverLetterResultSchema,
   cvExtractionResultSchema,
   cvSuggestionsResultSchema,
   fitAnalysisResultSchema,
   formAnswersResultSchema,
   type ContextScoreInput,
+  type SubmitOutcomeInput,
+  type QuickFitResult,
+  type SubmitOutcomeResult,
   type ContextScoreResult,
   type CoverLetterInput,
   type CoverLetterResult,
@@ -32,6 +38,7 @@ import {
   COVER_LETTER_EXAMPLE_MAX_LENGTH,
   COVER_LETTER_PROMPT_MAX_LENGTH,
 } from "@/lib/profile/limits";
+import { LANGUAGE_LEVEL_VALUES } from "@/lib/profile/profile-options";
 
 const OPENAI_PROFILE_MODEL = "gpt-6-luna" as const;
 
@@ -41,6 +48,13 @@ const CV_SUGGESTIONS_MAX_OUTPUT_TOKENS = 800;
 const COVER_LETTER_MAX_OUTPUT_TOKENS = 4_000;
 const FIT_ANALYSIS_MAX_OUTPUT_TOKENS = 2_500;
 const FORM_ANSWERS_MAX_OUTPUT_TOKENS = 4_000;
+const SUBMIT_OUTCOME_MAX_OUTPUT_TOKENS = 60;
+const QUICK_FIT_MAX_OUTPUT_TOKENS = 500;
+const QUICK_FIT_VACANCY_LIMIT = 8_000;
+const QUICK_FIT_CV_LIMIT = 10_000;
+const QUICK_FIT_CONTEXT_ITEMS = 5;
+const QUICK_FIT_CONTEXT_LIMIT = 300;
+const SUBMIT_OUTCOME_TEXT_LIMIT = 300;
 
 const COVER_LETTER_REASONING_EFFORT = "medium" as const;
 const FIT_ANALYSIS_REASONING_EFFORT = "medium" as const;
@@ -64,6 +78,10 @@ const cvExtractionWireSchema = z
         email: z.string().nullable(),
         phone: z.string().nullable(),
         city: z.string().nullable(),
+        linkedin: z.string().nullable(),
+        languages: z.array(
+          z.object({ language: z.string(), level: z.enum(LANGUAGE_LEVEL_VALUES) }).strict(),
+        ),
       })
       .strict(),
   })
@@ -123,7 +141,31 @@ const CV_EXTRACTION_INSTRUCTIONS = `You extract the plain text of a CV and the c
 
 ${UNTRUSTED_DATA_NOTICE}
 
-Return the complete text of the CV in reading order as plain text: keep section headings and keep each bullet point on its own line. Do not summarize, translate, shorten or comment. Also return firstName, lastName, email, phone and city only when the CV clearly states them; otherwise return null. Never guess.`;
+Return the complete text of the CV in reading order as plain text: keep section headings and keep each bullet point on its own line. Do not summarize, translate, shorten or comment. Also return firstName, lastName, email, phone, city and linkedin (the full LinkedIn profile link as written in the CV, including any link target behind a LinkedIn label or icon) only when the CV clearly states them; otherwise return null. Never guess and never build a LinkedIn link from the name.
+
+Also return languages: every spoken language the CV lists with a level. Write the language name in English, for example English, Ukrainian or Polish. Use the CEFR level when the CV states one. Otherwise map the stated word: Beginner A1, Elementary A2, Pre-Intermediate A2, Intermediate B1, Upper-Intermediate B2, Advanced or Fluent C1, Proficient C2, Native or mother tongue NATIVE. Leave out a language without a level and leave out programming languages. Return an empty list when the CV lists no languages.`;
+
+const QUICK_FIT_INSTRUCTIONS = `You quickly sort one job vacancy for the candidate: does it fit their profile or not.
+
+${UNTRUSTED_DATA_NOTICE}
+
+Return verdict "not_fit" when the vacancy clearly contradicts the candidate on any of these:
+- profession: the role is a different profession than the one in <cv>, for example a product designer, manager, recruiter, QA or data role for a software developer;
+- core stack: the main technology of the role is absent from <cv> and <context>, for example a backend Java role for a React Native developer;
+- work format: the vacancy requires on site or hybrid work while work_formats in <search_preferences> has only remote, or the reverse;
+- employment type: the vacancy offers only a type that is missing from employment_types;
+- language: the vacancy requires a spoken language for work or communication at a higher level than the candidate has in languages, or a language the candidate does not list, for example fluent Polish while the candidate has Polish A2. NATIVE is the highest level.
+Otherwise return "fit". When a preference is not set, it never makes the vacancy unfit.
+
+problems: up to 3 short sentences, one per contradiction above, empty for "fit".
+warnings: up to 2 short sentences about softer gaps, such as more years of experience than the CV shows, or a salary whose upper bound is clearly below the expectation after a rough currency conversion. Do not warn about salary when the range reaches the expectation.
+Write every sentence in the language named in <reason_language> and address the candidate as "you". Use only facts from the inputs.`;
+
+const SUBMIT_OUTCOME_INSTRUCTIONS = `You read short messages that appeared on a job application page right after the candidate pressed the button that sends the form, and decide what happened.
+
+${UNTRUSTED_DATA_NOTICE}
+
+Return "sent" when a message confirms that the application or the message was sent, received or submitted. Return "failed" when a message reports an error or a problem, points to a missing or invalid field, or asks to try again. Return "unknown" when the messages say neither, for example a cookie banner or unrelated page text. The messages can be in any language.`;
 
 const CONTEXT_SCORE_INSTRUCTIONS = `You compare one extra experience note against a candidate's CV and decide whether the CV needs updating because of it.
 
@@ -220,9 +262,13 @@ How to answer common questions:
 - Full time or part time: use employment_types (high).
 - Applied before: use <history>. When previous_applications is 0, pick the option that means no (high); when it is above 0, pick yes, and the interview variant only when had_interview is yes (high); when it is unknown, return null.
 - Where the candidate learned about the job: name the job board or website from found_via in <history> by its common name, for example pl.indeed.com is Indeed (high). When found_via is unknown, return null. Never invent a recommending employee.
+- Visa sponsorship: use needs_visa_sponsorship in <candidate> only (high). When it is not set, return null.
+- LinkedIn profile: use linkedin in <candidate> (high), otherwise a LinkedIn link written in <cv>. Never build a link yourself.
+- The position or role the candidate applies for: use <position> (high), otherwise the job title from <vacancy> (medium).
+- Questions can be written in any language and labelled in any way, including a single word such as "Location". Answer every question the data supports, in the language of the question.
 - Start date or notice period: use start_availability in <candidate> and write it as a period, for example "In 2 weeks" (high). When it is not set, use <context> or <cv>, otherwise return null.
 
-The mismatches list: up to 3 short sentences in the language named in <reason_language>. Each names one requirement from the questions or <vacancy> that contradicts <candidate> and the profile setting it contradicts, for example: "The first three months need 3 to 4 office days a week in Kraków, but your profile allows remote work only." Report a required office presence or on site period when work_formats lacks onsite and hybrid, required relocation, an employment type missing from employment_types, a required language the candidate does not speak at the required level, and a stated salary range clearly below the candidate's salary. Return an empty list when nothing contradicts the profile or the profile setting is not set.
+The mismatches list: up to 3 short sentences. Write every mismatch in the language named in <reason_language>, even when the vacancy and the form use another language, and address the candidate as "you", never as "the candidate". Each names one requirement from the questions or <vacancy> that contradicts <candidate> and the profile setting it contradicts, for example: "The first three months need 3 to 4 office days a week in Kraków, but your profile allows remote work only." Report a required office presence or on site period when work_formats lacks onsite and hybrid, required relocation, an employment type missing from employment_types, a required language the candidate does not speak at the required level, and a stated salary range clearly below the candidate's salary. Return an empty list when nothing contradicts the profile or the profile setting is not set.
 
 Honesty rules that always apply:
 - Use only facts from <cv>, <context>, <candidate>, <history> and <vacancy>. Never invent employers, dates, numbers, skills, links or personal facts. When the data does not support an answer, return null.
@@ -234,7 +280,7 @@ Honesty rules that always apply:
 - Respect max_length: the answer must never be longer.
 - Write open answers briefly and to the point, in the language of the question, in the first person, without flattery.
 - A question that is conditional on another answer, for example "If you chose Other above", gets null unless the data clearly calls for it.
-- Never answer questions about gender, race, ethnicity, religion, disability, health, age or date of birth, criminal record, immigration status, work permit or visa, military service, passport, tax or national identification numbers, salary history or references. Return null for them.
+- Never answer questions about gender, race, ethnicity, religion, disability, health, age or date of birth, criminal record, immigration status, work permit or visa other than the visa sponsorship rule above, military service, passport, tax or national identification numbers, salary history or references. Return null for them.
 - For the expected salary use <candidate> only. For the candidate's current location use the city and country in <candidate> only.`;
 
 function truncate(value: string, maxLength: number): string {
@@ -306,6 +352,55 @@ function buildCvExtractionParams(input: CvExtractionInput): ProfileResponseParam
     ],
     CV_EXTRACTION_MAX_OUTPUT_TOKENS,
     zodTextFormat(cvExtractionWireSchema, "cv_extraction"),
+  );
+}
+
+const submitOutcomeWireSchema = z.object({ outcome: z.enum(SUBMIT_OUTCOMES) }).strict();
+
+const quickFitWireSchema = z
+  .object({
+    verdict: z.enum(["fit", "not_fit"]),
+    problems: z.array(z.string()),
+    warnings: z.array(z.string()),
+  })
+  .strict();
+
+function buildQuickFitParams(input: FitAnalysisInput): ProfileResponseParams {
+  const { searchPreferences } = input;
+  const parts: string[] = [];
+  if (input.company) parts.push(`<company>${truncate(input.company, VACANCY_LABEL_INPUT_LIMIT)}</company>`);
+  if (input.position) parts.push(`<position>${truncate(input.position, VACANCY_LABEL_INPUT_LIMIT)}</position>`);
+  parts.push(`<reason_language>${REASON_LANGUAGE_NAMES[input.reasonLanguage ?? "en"]}</reason_language>`);
+  parts.push("<vacancy>", truncate(input.vacancyText, QUICK_FIT_VACANCY_LIMIT), "</vacancy>");
+  parts.push("<cv>", truncate(input.cvText, QUICK_FIT_CV_LIMIT), "</cv>");
+  for (const item of input.contextItems.slice(0, QUICK_FIT_CONTEXT_ITEMS)) {
+    parts.push(`<context>${truncate(item, QUICK_FIT_CONTEXT_LIMIT)}</context>`);
+  }
+  parts.push(
+    "<search_preferences>",
+    `salary_amount: ${searchPreferences.salaryAmount ?? "not set"}`,
+    `salary_currency: ${searchPreferences.salaryCurrency ? truncate(searchPreferences.salaryCurrency, VACANCY_LABEL_INPUT_LIMIT) : "not set"}`,
+    `salary_period: ${searchPreferences.salaryPeriod ? truncate(labelPreference(searchPreferences.salaryPeriod), VACANCY_LABEL_INPUT_LIMIT) : "not set"}`,
+    `employment_types: ${describePreferenceList(searchPreferences.employmentTypes)}`,
+    `work_formats: ${describePreferenceList(searchPreferences.workFormats)}`,
+    `languages: ${describeLanguages(input.languages ?? [])}`,
+    "</search_preferences>",
+  );
+  return baseParams(
+    QUICK_FIT_INSTRUCTIONS,
+    parts.join("\n"),
+    QUICK_FIT_MAX_OUTPUT_TOKENS,
+    zodTextFormat(quickFitWireSchema, "quick_fit"),
+  );
+}
+
+function buildSubmitOutcomeParams(input: SubmitOutcomeInput): ProfileResponseParams {
+  const body = input.texts.map((text) => `<message>${truncate(text, SUBMIT_OUTCOME_TEXT_LIMIT)}</message>`).join("\n");
+  return baseParams(
+    SUBMIT_OUTCOME_INSTRUCTIONS,
+    body,
+    SUBMIT_OUTCOME_MAX_OUTPUT_TOKENS,
+    zodTextFormat(submitOutcomeWireSchema, "submit_outcome"),
   );
 }
 
@@ -420,6 +515,11 @@ const START_AVAILABILITY_LABELS: Record<string, string> = {
   THREE_MONTHS: "in 3 months",
 };
 
+function describeVisaSponsorship(value: boolean | null): string {
+  if (value === null) return "not set";
+  return value ? "yes" : "no";
+}
+
 function describeLanguages(languages: FormAnswersInput["candidate"]["languages"]): string {
   return languages.length > 0
     ? languages
@@ -451,6 +551,8 @@ function buildFormAnswersParams(input: FormAnswersInput): ProfileResponseParams 
     `work_formats: ${describePreferenceList(candidate.workFormats)}`,
     `languages: ${describeLanguages(candidate.languages)}`,
     `start_availability: ${candidate.startAvailability ? (START_AVAILABILITY_LABELS[candidate.startAvailability] ?? "not set") : "not set"}`,
+    `needs_visa_sponsorship: ${describeVisaSponsorship(candidate.needsVisaSponsorship)}`,
+    `linkedin: ${candidate.linkedinUrl ?? "not set"}`,
     "</candidate>",
     "<history>",
     `found_via: ${input.history.foundVia ? truncate(input.history.foundVia, VACANCY_LABEL_INPUT_LIMIT) : "unknown"}`,
@@ -636,5 +738,17 @@ export class OpenAIProfileAiProvider implements ProfileAiProvider {
     buildParams: buildFormAnswersParams,
     resultSchema: formAnswersResultSchema,
     chargeFailedRuns: true,
+  });
+
+  readonly quickFitCheck: ProfileAiOperation<FitAnalysisInput, QuickFitResult> = createOperation({
+    maxOutputTokens: QUICK_FIT_MAX_OUTPUT_TOKENS,
+    buildParams: buildQuickFitParams,
+    resultSchema: quickFitResultSchema,
+  });
+
+  readonly classifySubmitOutcome: ProfileAiOperation<SubmitOutcomeInput, SubmitOutcomeResult> = createOperation({
+    maxOutputTokens: SUBMIT_OUTCOME_MAX_OUTPUT_TOKENS,
+    buildParams: buildSubmitOutcomeParams,
+    resultSchema: submitOutcomeResultSchema,
   });
 }

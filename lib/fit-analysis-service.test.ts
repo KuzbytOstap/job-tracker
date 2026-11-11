@@ -48,6 +48,7 @@ import {
   ApplicationNotFoundError,
   FitAnalysisStoreConflictError,
   analyzeApplicationFit,
+  checkVacancyFit,
 } from "@/lib/fit-analysis-service";
 import type { FitItemDTO } from "@/lib/api-types";
 
@@ -76,6 +77,9 @@ function profile(overrides: Record<string, unknown> = {}) {
     workFormats: ["REMOTE"],
     languages: [],
     startAvailability: null,
+    needsVisaSponsorship: null,
+    linkedinUrl: null,
+    salutation: null,
     coverLetterPrompt: null,
     defaultCoverLetterPrompt: "default",
     ...overrides,
@@ -226,6 +230,7 @@ describe("analyzeApplicationFit operation", () => {
       company: "Acme",
       position: "Engineer",
       reasonLanguage: "uk",
+      languages: [],
     });
   });
 
@@ -321,5 +326,69 @@ describe("analyzeApplicationFit storage", () => {
       expect.objectContaining({ where: { id: "app_1", userId: "user_1" }, include: expect.anything() }),
     );
     expect(mocks.getAutoIgnoreAfterDays).toHaveBeenCalledWith("user_1");
+  });
+});
+
+describe("checkVacancyFit", () => {
+  it("analyzes a vacancy text without touching any application", async () => {
+    const outcome = await checkVacancyFit("user_1", {
+      vacancyText: "  React Native, remote  ",
+      company: "Madiff",
+      position: "React Native Developer",
+    });
+
+    expect(mocks.runProfileOperation.mock.calls[0][0].input).toMatchObject({
+      vacancyText: "React Native, remote",
+      company: "Madiff",
+      position: "React Native Developer",
+    });
+    expect(mocks.findFirst).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ status: "ok", verdict: "fit", blocking: [] });
+  });
+
+  it("marks the vacancy as not fitting when work format, employment type or stack does not match", async () => {
+    const items = fitItems().map((item) =>
+      item.criterion === "WORK_FORMAT" ? { ...item, verdict: "MISMATCH" as const, vacancyValue: "Office in Warsaw" } : item,
+    );
+    mocks.runProfileOperation.mockResolvedValue({ ok: true, result: { items } });
+
+    const outcome = await checkVacancyFit("user_1", { vacancyText: "Office role", company: null, position: null });
+
+    expect(outcome).toMatchObject({ status: "ok", verdict: "not_fit", blocking: ["WORK_FORMAT"] });
+  });
+
+  it("skips an empty vacancy text without calling AI", async () => {
+    expect(await checkVacancyFit("user_1", { vacancyText: "  ", company: null, position: null })).toEqual({
+      status: "skipped",
+      reason: "NO_VACANCY_TEXT",
+    });
+    expect(mocks.runProfileOperation).not.toHaveBeenCalled();
+  });
+
+  it("runs the short check for the vacancy search without the full analysis", async () => {
+    mocks.runProfileOperation.mockResolvedValue({
+      ok: true,
+      result: { verdict: "not_fit", problems: ["The role needs 3 office days a week."], warnings: ["Salary is lower."] },
+    });
+
+    const outcome = await checkVacancyFit("user_1", {
+      vacancyText: "Hybrid role in Warsaw",
+      company: "Acme",
+      position: "Frontend",
+      mode: "quick",
+    });
+
+    const params = mocks.runProfileOperation.mock.calls[0][0];
+    expect(params.feature).toBe(AiFeature.FIT_ANALYSIS);
+    expect(params.select({ quickFitCheck: "quick-operation" })).toBe("quick-operation");
+    expect(outcome).toEqual({
+      status: "ok",
+      verdict: "not_fit",
+      blocking: [],
+      analysis: null,
+      problems: ["The role needs 3 office days a week."],
+      warnings: ["Salary is lower."],
+    });
   });
 });

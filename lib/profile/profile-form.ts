@@ -12,9 +12,10 @@ import {
   PROFILE_LANGUAGE_MAX_LENGTH,
   PROFILE_LANGUAGES_MAX_COUNT,
   PROFILE_PHONE_MAX_LENGTH,
+  PROFILE_URL_MAX_LENGTH,
   SALARY_AMOUNT_MAX,
 } from "@/lib/profile/limits";
-import { LANGUAGE_LEVEL_VALUES, START_AVAILABILITY_VALUES } from "@/lib/profile/profile-options";
+import { LANGUAGE_LEVEL_VALUES, SALUTATION_VALUES, START_AVAILABILITY_VALUES } from "@/lib/profile/profile-options";
 
 export const SALARY_PERIOD_VALUES = ["HOUR", "MONTH", "YEAR"] as const satisfies readonly SalaryPeriodValue[];
 export const EMPLOYMENT_TYPE_VALUES = [
@@ -31,12 +32,16 @@ function text(max: number) {
 }
 
 export const personalFormSchema = z.object({
+  salutation: z.enum(["", ...SALUTATION_VALUES]),
   firstName: text(PROFILE_FIELD_MAX_LENGTH),
   lastName: text(PROFILE_FIELD_MAX_LENGTH),
   contactEmail: text(PROFILE_EMAIL_MAX_LENGTH).refine((value) => value === "" || z.email().safeParse(value).success, {
     message: "Enter a valid email address",
   }),
   phone: text(PROFILE_PHONE_MAX_LENGTH),
+  linkedinUrl: text(PROFILE_URL_MAX_LENGTH).refine((value) => value === "" || /^https?:\/\/\S+$/i.test(value), {
+    message: "Enter a valid http or https URL",
+  }),
   street: text(PROFILE_FIELD_MAX_LENGTH),
   postalCode: text(PROFILE_FIELD_MAX_LENGTH),
   city: text(PROFILE_FIELD_MAX_LENGTH),
@@ -72,6 +77,7 @@ export const searchFormSchema = z
       )
       .max(PROFILE_LANGUAGES_MAX_COUNT),
     startAvailability: z.enum(["", ...START_AVAILABILITY_VALUES]),
+    visaSponsorship: z.enum(["", "YES", "NO"]),
   })
   .superRefine((value, context) => {
     if (value.salaryAmount !== "" && value.salaryPeriod === "") {
@@ -88,10 +94,12 @@ function emptyToNull(value: string): string | null {
 
 export function personalFormValuesFromProfile(profile: ProfileDTO): PersonalFormValues {
   return {
+    salutation: profile.salutation ?? "",
     firstName: profile.firstName ?? "",
     lastName: profile.lastName ?? "",
     contactEmail: profile.contactEmail ?? "",
     phone: profile.phone ?? "",
+    linkedinUrl: profile.linkedinUrl ?? "",
     street: profile.address.street ?? "",
     postalCode: profile.address.postalCode ?? "",
     city: profile.address.city ?? "",
@@ -102,10 +110,12 @@ export function personalFormValuesFromProfile(profile: ProfileDTO): PersonalForm
 
 export function personalFormValuesToPayload(values: PersonalFormValues): UpdateProfilePayload {
   return {
+    salutation: values.salutation === "" ? null : values.salutation,
     firstName: emptyToNull(values.firstName),
     lastName: emptyToNull(values.lastName),
     contactEmail: emptyToNull(values.contactEmail),
     phone: emptyToNull(values.phone),
+    linkedinUrl: emptyToNull(values.linkedinUrl),
     address: {
       street: emptyToNull(values.street),
       postalCode: emptyToNull(values.postalCode),
@@ -125,6 +135,7 @@ export function searchFormValuesFromProfile(profile: ProfileDTO): SearchFormValu
     workFormats: profile.workFormats,
     languages: profile.languages,
     startAvailability: profile.startAvailability ?? "",
+    visaSponsorship: profile.needsVisaSponsorship === null ? "" : profile.needsVisaSponsorship ? "YES" : "NO",
   };
 }
 
@@ -140,6 +151,7 @@ export function searchFormValuesToPayload(values: SearchFormValues): UpdateProfi
     workFormats: values.workFormats,
     languages: values.languages.map(({ language, level }) => ({ language: language.trim(), level })),
     startAvailability: values.startAvailability === "" ? null : values.startAvailability,
+    needsVisaSponsorship: values.visaSponsorship === "" ? null : values.visaSponsorship === "YES",
   };
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/components/i18n/i18n-provider";
+import { CvFieldSuggestions } from "@/components/profile/cv-field-suggestions";
 import { useUpdateCv } from "@/hooks/use-update-cv";
 import { getApiErrorMessage } from "@/lib/i18n/api-errors";
 import type { CvDTO } from "@/lib/api-types";
@@ -27,6 +28,8 @@ type CvRenameDialogProps = {
 export function CvRenameDialog({ cv, onClose }: CvRenameDialogProps) {
   const t = useT();
   const mutation = useUpdateCv();
+  const labelListId = useId();
+  const languageListId = useId();
   const [label, setLabel] = useState(cv.label);
   const [language, setLanguage] = useState(cv.language ?? "");
   const canSubmit = label.trim() !== "" && !mutation.isPending;
@@ -54,11 +57,13 @@ export function CvRenameDialog({ cv, onClose }: CvRenameDialogProps) {
           <DialogTitle>{t("profile.cv.renameTitle")}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <CvFieldSuggestions labelListId={labelListId} languageListId={languageListId} />
           <Field>
             <FieldLabel htmlFor="profile-cv-rename-label">{t("profile.cv.label")}</FieldLabel>
             <Input
               id="profile-cv-rename-label"
               value={label}
+              list={labelListId}
               maxLength={CV_LABEL_MAX_LENGTH}
               autoComplete="off"
               className="h-11 sm:h-9"
@@ -70,6 +75,7 @@ export function CvRenameDialog({ cv, onClose }: CvRenameDialogProps) {
             <Input
               id="profile-cv-rename-language"
               value={language}
+              list={languageListId}
               maxLength={CV_LANGUAGE_MAX_LENGTH}
               autoComplete="off"
               className="h-11 sm:h-9"

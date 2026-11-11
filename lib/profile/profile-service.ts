@@ -3,6 +3,7 @@ import type {
   EmploymentType,
   Prisma,
   SalaryPeriod,
+  Salutation,
   StartAvailability,
   WorkFormat,
 } from "@/app/generated/prisma/client";
@@ -13,10 +14,12 @@ import { LANGUAGE_LEVEL_VALUES } from "@/lib/profile/profile-options";
 import type { UpdateProfileInput } from "@/lib/profile/schemas";
 
 const PROFILE_SELECT = {
+  salutation: true,
   firstName: true,
   lastName: true,
   contactEmail: true,
   phone: true,
+  linkedinUrl: true,
   addressStreet: true,
   addressPostalCode: true,
   addressCity: true,
@@ -29,6 +32,7 @@ const PROFILE_SELECT = {
   workFormats: true,
   languages: true,
   startAvailability: true,
+  needsVisaSponsorship: true,
   coverLetterPrompt: true,
 } as const;
 
@@ -37,10 +41,12 @@ const storedLanguagesSchema = z.array(z.object({ language: z.string(), level: z.
 type ProfileRow = Prisma.UserProfileGetPayload<{ select: typeof PROFILE_SELECT }>;
 
 type ProfileColumns = Partial<{
+  salutation: Salutation | null;
   firstName: string | null;
   lastName: string | null;
   contactEmail: string | null;
   phone: string | null;
+  linkedinUrl: string | null;
   addressStreet: string | null;
   addressPostalCode: string | null;
   addressCity: string | null;
@@ -53,6 +59,7 @@ type ProfileColumns = Partial<{
   workFormats: WorkFormat[];
   languages: ProfileLanguageDTO[];
   startAvailability: StartAvailability | null;
+  needsVisaSponsorship: boolean | null;
   coverLetterPrompt: string | null;
 }>;
 
@@ -63,10 +70,12 @@ function readLanguages(value: Prisma.JsonValue | undefined): ProfileLanguageDTO[
 
 function toProfileDTO(row: ProfileRow | null): ProfileDTO {
   return {
+    salutation: row?.salutation ?? null,
     firstName: row?.firstName ?? null,
     lastName: row?.lastName ?? null,
     contactEmail: row?.contactEmail ?? null,
     phone: row?.phone ?? null,
+    linkedinUrl: row?.linkedinUrl ?? null,
     address: {
       street: row?.addressStreet ?? null,
       postalCode: row?.addressPostalCode ?? null,
@@ -83,6 +92,7 @@ function toProfileDTO(row: ProfileRow | null): ProfileDTO {
     workFormats: row?.workFormats ?? [],
     languages: readLanguages(row?.languages),
     startAvailability: row?.startAvailability ?? null,
+    needsVisaSponsorship: row?.needsVisaSponsorship ?? null,
     coverLetterPrompt: row?.coverLetterPrompt ?? null,
     defaultCoverLetterPrompt: DEFAULT_COVER_LETTER_PROMPT,
   };
@@ -95,10 +105,12 @@ function assign<K extends keyof ProfileColumns>(columns: ProfileColumns, key: K,
 function toColumns(input: UpdateProfileInput): ProfileColumns {
   const columns: ProfileColumns = {};
 
+  assign(columns, "salutation", input.salutation);
   assign(columns, "firstName", input.firstName);
   assign(columns, "lastName", input.lastName);
   assign(columns, "contactEmail", input.contactEmail);
   assign(columns, "phone", input.phone);
+  assign(columns, "linkedinUrl", input.linkedinUrl);
   assign(columns, "addressStreet", input.address?.street);
   assign(columns, "addressPostalCode", input.address?.postalCode);
   assign(columns, "addressCity", input.address?.city);
@@ -111,6 +123,7 @@ function toColumns(input: UpdateProfileInput): ProfileColumns {
   assign(columns, "workFormats", input.workFormats);
   assign(columns, "languages", input.languages);
   assign(columns, "startAvailability", input.startAvailability);
+  assign(columns, "needsVisaSponsorship", input.needsVisaSponsorship);
   assign(columns, "coverLetterPrompt", input.coverLetterPrompt);
 
   return columns;

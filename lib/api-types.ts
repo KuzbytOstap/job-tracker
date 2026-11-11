@@ -44,7 +44,9 @@ export type ApplicationDTO = Omit<
   | "reviewReasons"
   | "suggestedPlatformName"
   | "customPlatformId"
+  | "isDraft"
 > & {
+  isDraft?: boolean;
   effectiveStatus: Status;
   isAutoIgnored: boolean;
   customPlatformId?: string | null;
@@ -73,6 +75,7 @@ export type ApplicationListItemDTO = {
   suggestedPlatformName?: string | null;
   link: string | null;
   status: Status;
+  isDraft?: boolean;
   effectiveStatus: Status;
   isAutoIgnored: boolean;
   hasTestTask: boolean;
@@ -82,6 +85,11 @@ export type ApplicationListItemDTO = {
   lastActivityAt: string;
   updatedAt: string;
   fitMismatchCount?: number | null;
+};
+
+export type MarkSubmittedResponse = {
+  changed: boolean;
+  application: ApplicationDTO;
 };
 
 export type ApplicationsListResponse = {
@@ -129,12 +137,15 @@ export type StartAvailabilityValue =
   | "TWO_MONTHS"
   | "THREE_MONTHS";
 export type ProfileLanguageDTO = { language: string; level: LanguageLevelValue };
+export type SalutationValue = "MR" | "MRS" | "MS";
 
 export type ProfileDTO = {
+  salutation: SalutationValue | null;
   firstName: string | null;
   lastName: string | null;
   contactEmail: string | null;
   phone: string | null;
+  linkedinUrl: string | null;
   address: {
     street: string | null;
     postalCode: string | null;
@@ -151,15 +162,18 @@ export type ProfileDTO = {
   workFormats: WorkFormatValue[];
   languages: ProfileLanguageDTO[];
   startAvailability: StartAvailabilityValue | null;
+  needsVisaSponsorship: boolean | null;
   coverLetterPrompt: string | null;
   defaultCoverLetterPrompt: string;
 };
 
 export type UpdateProfilePayload = {
+  salutation?: SalutationValue | null;
   firstName?: string | null;
   lastName?: string | null;
   contactEmail?: string | null;
   phone?: string | null;
+  linkedinUrl?: string | null;
   address?: {
     street?: string | null;
     postalCode?: string | null;
@@ -176,6 +190,7 @@ export type UpdateProfilePayload = {
   workFormats?: WorkFormatValue[];
   languages?: ProfileLanguageDTO[];
   startAvailability?: StartAvailabilityValue | null;
+  needsVisaSponsorship?: boolean | null;
   coverLetterPrompt?: string | null;
 };
 
@@ -249,6 +264,8 @@ export type CvIdentitySuggestionsDTO = {
   email: string | null;
   phone: string | null;
   city: string | null;
+  linkedin: string | null;
+  languages: ProfileLanguageDTO[];
 };
 
 export type CvUploadResultDTO = {

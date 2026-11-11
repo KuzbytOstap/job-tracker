@@ -14,6 +14,9 @@ import {
   type FormAnswersResult,
   type ProfileAiOperation,
   type ProfileAiProvider,
+  type SubmitOutcomeInput,
+  type QuickFitResult,
+  type SubmitOutcomeResult,
 } from "@/lib/ai/profile-provider";
 
 const ERROR_MARKER = "[mock:profile-error]";
@@ -45,7 +48,7 @@ export class MockProfileAiProvider implements ProfileAiProvider {
       failIfMarked(input.fileName);
       return {
         text: `Mock CV text extracted from ${input.fileName}`,
-        identity: { firstName: "Mock", lastName: "User", email: "mock.user@example.com", phone: null, city: "Lviv" },
+        identity: { firstName: "Mock", lastName: "User", email: "mock.user@example.com", phone: null, city: "Lviv", linkedin: null, languages: [] },
       };
     },
   );
@@ -148,6 +151,22 @@ export class MockProfileAiProvider implements ProfileAiProvider {
         }),
         mismatches: [],
       };
+    },
+  );
+
+  readonly classifySubmitOutcome: ProfileAiOperation<SubmitOutcomeInput, SubmitOutcomeResult> = mockOperation(
+    60,
+    (input: SubmitOutcomeInput): SubmitOutcomeResult => {
+      failIfMarked(...input.texts);
+      return { outcome: "unknown" };
+    },
+  );
+
+  readonly quickFitCheck: ProfileAiOperation<FitAnalysisInput, QuickFitResult> = mockOperation(
+    500,
+    (input: FitAnalysisInput): QuickFitResult => {
+      failIfMarked(input.vacancyText, input.cvText);
+      return { verdict: "fit", problems: [], warnings: [] };
     },
   );
 }

@@ -51,7 +51,10 @@ function fitAnswer(question: FormQuestion, answer: string): string | null {
   return answer;
 }
 
-export function sanitizeFormAnswers(questions: FormQuestion[], result: FormAnswersResult): FormAnswer[] {
+export function sanitizeFormAnswers(
+  questions: FormQuestion[],
+  result: Pick<FormAnswersResult, "answers">,
+): FormAnswer[] {
   const byId = new Map(result.answers.map((item) => [item.id, item]));
   return questions.map((question) => {
     const item = byId.get(question.id);
@@ -163,6 +166,8 @@ export async function generateFormAnswers(userId: string, request: FormAnswersRe
         workFormats: profile.workFormats,
         languages: profile.languages,
         startAvailability: profile.startAvailability,
+        needsVisaSponsorship: profile.needsVisaSponsorship,
+        linkedinUrl: profile.linkedinUrl,
       },
       history,
       company: request.company,

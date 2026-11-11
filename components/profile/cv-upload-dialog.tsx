@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/components/i18n/i18n-provider";
+import { CvFieldSuggestions } from "@/components/profile/cv-field-suggestions";
 import { useUploadCv } from "@/hooks/use-upload-cv";
 import { getApiErrorMessage } from "@/lib/i18n/api-errors";
 import type { MessageKey } from "@/lib/i18n/messages";
@@ -31,6 +32,8 @@ type CvUploadDialogProps = {
 export function CvUploadDialog({ open, onOpenChange, onImported }: CvUploadDialogProps) {
   const t = useT();
   const mutation = useUploadCv();
+  const labelListId = useId();
+  const languageListId = useId();
   const [label, setLabel] = useState("");
   const [language, setLanguage] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -87,6 +90,7 @@ export function CvUploadDialog({ open, onOpenChange, onImported }: CvUploadDialo
           <DialogDescription>{t("profile.cv.description", { count: CV_MAX_COUNT })}</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <CvFieldSuggestions labelListId={labelListId} languageListId={languageListId} />
           <Field>
             <FieldLabel htmlFor="profile-cv-file">{t("profile.cv.file")}</FieldLabel>
             <Input
@@ -106,6 +110,7 @@ export function CvUploadDialog({ open, onOpenChange, onImported }: CvUploadDialo
               value={label}
               maxLength={CV_LABEL_MAX_LENGTH}
               placeholder={t("profile.cv.labelPlaceholder")}
+              list={labelListId}
               autoComplete="off"
               className="h-11 sm:h-9"
               onChange={(event) => setLabel(event.target.value)}
@@ -118,6 +123,7 @@ export function CvUploadDialog({ open, onOpenChange, onImported }: CvUploadDialo
               value={language}
               maxLength={CV_LANGUAGE_MAX_LENGTH}
               placeholder={t("profile.cv.languagePlaceholder")}
+              list={languageListId}
               autoComplete="off"
               className="h-11 sm:h-9"
               onChange={(event) => setLanguage(event.target.value)}

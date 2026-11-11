@@ -15,10 +15,16 @@ export const cvExtractionResultSchema = z
         email: identityField,
         phone: identityField,
         city: identityField,
+        linkedin: z.string().trim().max(300).nullable(),
+        languages: z.array(z.object({ language: z.string(), level: z.string() }).strict()),
       })
       .strict(),
   })
   .strict();
+
+export const SUBMIT_OUTCOMES = ["sent", "failed", "unknown"] as const;
+
+export const submitOutcomeResultSchema = z.object({ outcome: z.enum(SUBMIT_OUTCOMES) }).strict();
 
 export const contextScoreResultSchema = z
   .object({
@@ -46,6 +52,14 @@ export const coverLetterResultSchema = z
 
 export const fitAnalysisResultSchema = z.object({ items: fitItemsSchema }).strict();
 
+export const quickFitResultSchema = z
+  .object({
+    verdict: z.enum(["fit", "not_fit"]),
+    problems: z.array(z.string().trim().min(1).max(300)).max(3),
+    warnings: z.array(z.string().trim().min(1).max(300)).max(2),
+  })
+  .strict();
+
 export const FORM_QUESTION_TYPES = ["text", "textarea", "select", "radio", "number", "url"] as const;
 export const FORM_ANSWER_CONFIDENCES = ["high", "medium", "low"] as const;
 
@@ -71,6 +85,8 @@ export type CvExtractionInput = { fileName: string; pdfBase64: string };
 export type CvExtractionResult = z.infer<typeof cvExtractionResultSchema>;
 
 export type ContextScoreInput = { cvText: string; itemText: string };
+export type SubmitOutcomeInput = { texts: string[] };
+export type SubmitOutcomeResult = z.infer<typeof submitOutcomeResultSchema>;
 export type ContextScoreResult = z.infer<typeof contextScoreResultSchema>;
 
 export type CvSuggestionsInput = { cvText: string; items: { id: string; text: string }[] };
@@ -102,8 +118,10 @@ export type FitAnalysisInput = {
   company: string | null;
   position: string | null;
   reasonLanguage?: "uk" | "en" | null;
+  languages?: Array<{ language: string; level: string }>;
 };
 export type FitAnalysisResult = z.infer<typeof fitAnalysisResultSchema>;
+export type QuickFitResult = z.infer<typeof quickFitResultSchema>;
 
 export type FormQuestionType = (typeof FORM_QUESTION_TYPES)[number];
 export type FormQuestion = {
@@ -129,6 +147,8 @@ export type FormAnswersInput = {
     workFormats: string[];
     languages: Array<{ language: string; level: string }>;
     startAvailability: string | null;
+    needsVisaSponsorship: boolean | null;
+    linkedinUrl: string | null;
   };
   history: {
     foundVia: string | null;
@@ -154,7 +174,9 @@ export interface ProfileAiProvider {
   readonly suggestCvUpdates: ProfileAiOperation<CvSuggestionsInput, CvSuggestionsResult>;
   readonly generateCoverLetter: ProfileAiOperation<CoverLetterInput, CoverLetterResult>;
   readonly analyzeFit: ProfileAiOperation<FitAnalysisInput, FitAnalysisResult>;
+  readonly quickFitCheck: ProfileAiOperation<FitAnalysisInput, QuickFitResult>;
   readonly answerFormQuestions: ProfileAiOperation<FormAnswersInput, FormAnswersResult>;
+  readonly classifySubmitOutcome: ProfileAiOperation<SubmitOutcomeInput, SubmitOutcomeResult>;
 }
 
 export type ProfileAiProviderErrorKind =

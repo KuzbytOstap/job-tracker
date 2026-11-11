@@ -18,9 +18,10 @@ import {
   PROFILE_LANGUAGE_MAX_LENGTH,
   PROFILE_LANGUAGES_MAX_COUNT,
   PROFILE_PHONE_MAX_LENGTH,
+  PROFILE_URL_MAX_LENGTH,
   SALARY_AMOUNT_MAX,
 } from "@/lib/profile/limits";
-import { LANGUAGE_LEVEL_VALUES, START_AVAILABILITY_VALUES } from "@/lib/profile/profile-options";
+import { LANGUAGE_LEVEL_VALUES, SALUTATION_VALUES, START_AVAILABILITY_VALUES } from "@/lib/profile/profile-options";
 
 const SALARY_PERIODS = ["HOUR", "MONTH", "YEAR"] as const;
 const EMPLOYMENT_TYPES = ["FULL_TIME", "PART_TIME", "CONTRACT"] as const;
@@ -58,6 +59,18 @@ const contactEmail = z
   ])
   .optional();
 
+const linkedinUrl = z
+  .union([
+    z.literal("").transform(() => null),
+    z
+      .string()
+      .trim()
+      .max(PROFILE_URL_MAX_LENGTH)
+      .regex(/^https?:\/\/\S+$/i),
+    z.null(),
+  ])
+  .optional();
+
 const salaryCurrency = z
   .union([
     z.literal("").transform(() => null),
@@ -90,10 +103,12 @@ const salarySchema = z
 
 export const updateProfileSchema = z
   .object({
+    salutation: z.enum(SALUTATION_VALUES).nullable().optional(),
     firstName: nullableText(PROFILE_FIELD_MAX_LENGTH),
     lastName: nullableText(PROFILE_FIELD_MAX_LENGTH),
     contactEmail,
     phone: nullableText(PROFILE_PHONE_MAX_LENGTH),
+    linkedinUrl,
     address: addressSchema.optional(),
     salary: salarySchema.optional(),
     employmentTypes: uniqueList(EMPLOYMENT_TYPES),
@@ -111,11 +126,53 @@ export const updateProfileSchema = z
       .transform(uniqueLanguages)
       .optional(),
     startAvailability: z.enum(START_AVAILABILITY_VALUES).nullable().optional(),
+    needsVisaSponsorship: z.boolean().nullable().optional(),
     coverLetterPrompt: nullableText(COVER_LETTER_PROMPT_MAX_LENGTH),
   })
   .strict();
 
 export type UpdateProfileInput = z.output<typeof updateProfileSchema>;
+
+export const FIT_CHECK_VACANCY_MAX_LENGTH = 50_000;
+export const KNOWN_VACANCY_KEYS_MAX_COUNT = 60;
+
+export const fitCheckSchema = z
+  .object({
+    vacancyText: z.string().trim().min(1).max(FIT_CHECK_VACANCY_MAX_LENGTH),
+    company: z.string().trim().max(200).nullable().optional(),
+    position: z.string().trim().max(200).nullable().optional(),
+    mode: z.enum(["full", "quick"]).optional(),
+  })
+  .strict();
+
+export const knownVacanciesSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            key: z.string().trim().regex(/^[A-Za-z0-9._-]{4,64}$/),
+            company: z.string().trim().max(200).optional(),
+            title: z.string().trim().max(200).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(KNOWN_VACANCY_KEYS_MAX_COUNT),
+  })
+  .strict();
+
+export const SUBMIT_OUTCOME_TEXT_MAX_LENGTH = 300;
+export const SUBMIT_OUTCOME_TEXTS_MAX_COUNT = 5;
+
+export const submitOutcomeSchema = z
+  .object({
+    texts: z
+      .array(z.string().trim().min(1).max(SUBMIT_OUTCOME_TEXT_MAX_LENGTH))
+      .min(1)
+      .max(SUBMIT_OUTCOME_TEXTS_MAX_COUNT),
+  })
+  .strict();
 
 const contextItemText = z.string().trim().min(1).max(CONTEXT_ITEM_MAX_LENGTH);
 

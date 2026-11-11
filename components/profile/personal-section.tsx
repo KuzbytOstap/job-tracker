@@ -1,29 +1,40 @@
 "use client";
 
 import { useEffect, type HTMLAttributes } from "react";
-import { useForm, type FieldError as RhfFieldError, type UseFormRegister } from "react-hook-form";
+import { Controller, useForm, type FieldError as RhfFieldError, type UseFormRegister } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ProfileSection } from "@/components/profile/profile-section";
 import { useT } from "@/components/i18n/i18n-provider";
 import { useUpdateProfile } from "@/hooks/use-update-profile";
 import { getApiErrorMessage } from "@/lib/i18n/api-errors";
 import type { MessageKey } from "@/lib/i18n/messages";
-import type { ProfileDTO } from "@/lib/api-types";
+import type { ProfileDTO, SalutationValue } from "@/lib/api-types";
 import {
   PROFILE_EMAIL_MAX_LENGTH,
   PROFILE_FIELD_MAX_LENGTH,
   PROFILE_PHONE_MAX_LENGTH,
+  PROFILE_URL_MAX_LENGTH,
 } from "@/lib/profile/limits";
+import { SALUTATION_VALUES } from "@/lib/profile/profile-options";
 import {
   personalFormSchema,
   personalFormValuesFromProfile,
   personalFormValuesToPayload,
   type PersonalFormValues,
 } from "@/lib/profile/profile-form";
+
+const NO_SALUTATION = "NONE";
+
+const SALUTATION_LABEL_KEYS: Record<SalutationValue, MessageKey> = {
+  MR: "profile.personal.salutationMr",
+  MRS: "profile.personal.salutationMrs",
+  MS: "profile.personal.salutationMs",
+};
 
 type TextFieldProps = {
   name: keyof PersonalFormValues;
@@ -32,7 +43,7 @@ type TextFieldProps = {
   error: RhfFieldError | undefined;
   autoComplete: string;
   maxLength: number;
-  type?: "text" | "email" | "tel";
+  type?: "text" | "email" | "tel" | "url";
   inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
 };
 
@@ -65,7 +76,11 @@ export function PersonalSection({ profile }: { profile: ProfileDTO }) {
     resolver: zodResolver(personalFormSchema),
     defaultValues: personalFormValuesFromProfile(profile),
   });
-  const { register, handleSubmit, reset, setFocus } = form;
+  const { control, register, handleSubmit, reset, setFocus } = form;
+  const salutationItems = [
+    { value: NO_SALUTATION, label: t("profile.personal.salutationNotSet") },
+    ...SALUTATION_VALUES.map((value) => ({ value, label: t(SALUTATION_LABEL_KEYS[value]) })),
+  ];
   const { errors, isDirty } = form.formState;
 
   useEffect(() => {
@@ -91,6 +106,31 @@ export function PersonalSection({ profile }: { profile: ProfileDTO }) {
     <ProfileSection title={t("profile.personal.title")} description={t("profile.personal.description")}>
       <form noValidate onSubmit={handleSubmit(onSubmit, onInvalid)} className="flex flex-col gap-5">
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field className="sm:col-span-2 sm:max-w-[calc(50%-0.5rem)]">
+            <FieldLabel htmlFor="profile-salutation">{t("profile.personal.salutation")}</FieldLabel>
+            <Controller
+              control={control}
+              name="salutation"
+              render={({ field }) => (
+                <Select
+                  value={field.value === "" ? NO_SALUTATION : field.value}
+                  items={salutationItems}
+                  onValueChange={(next) => field.onChange(next === NO_SALUTATION ? "" : next)}
+                >
+                  <SelectTrigger id="profile-salutation" className="h-11 w-full sm:h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {salutationItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          </Field>
           <TextField
             name="firstName"
             labelKey="profile.personal.firstName"
@@ -127,6 +167,18 @@ export function PersonalSection({ profile }: { profile: ProfileDTO }) {
             inputMode="tel"
             maxLength={PROFILE_PHONE_MAX_LENGTH}
           />
+          <div className="sm:col-span-2">
+            <TextField
+              name="linkedinUrl"
+              labelKey="profile.personal.linkedin"
+              register={register}
+              error={errors.linkedinUrl}
+              autoComplete="url"
+              type="url"
+              inputMode="url"
+              maxLength={PROFILE_URL_MAX_LENGTH}
+            />
+          </div>
         </div>
 
         <fieldset className="flex flex-col gap-4">

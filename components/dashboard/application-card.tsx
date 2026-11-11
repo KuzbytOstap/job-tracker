@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PlatformBadge } from "@/components/dashboard/platform-badge";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { TestTaskChip } from "@/components/applications/test-task-chip";
+import { DraftChip } from "@/components/applications/draft-chip";
 import { ReviewChip } from "@/components/applications/review-chip";
 import { FitMismatchChip } from "@/components/applications/fit-mismatch-chip";
 import { useAutoIgnoreDays } from "@/components/applications/auto-ignore-days-context";
@@ -99,6 +100,7 @@ export function ApplicationCard({
           <div className="kanban-card-badges flex flex-wrap items-center gap-1.5">
             <PlatformBadge platform={application.platform} customPlatform={application.customPlatform} />
             <StatusBadge status={application.effectiveStatus} className="kanban-card-status-badge" />
+            {application.isDraft && <DraftChip />}
             {application.hasTestTask && <TestTaskChip done={application.testTaskDone} />}
             <ReviewChip reasons={getVisibleReviewReasons(application)} />
             <FitMismatchChip count={application.fitMismatchCount} />

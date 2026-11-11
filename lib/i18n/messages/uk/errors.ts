@@ -13,6 +13,8 @@ export const errors: Messages["errors"] = {
   saveFailed: "Не вдалося зберегти зміни. Спробуйте ще раз.",
   statusUpdateFailed: "Не вдалося змінити статус. Спробуйте ще раз.",
   reactivateFailed: "Не вдалося позначити відгук активним. Спробуйте ще раз.",
+  markSentFailed: "Не вдалося позначити відгук надісланим. Спробуйте ще раз.",
+  revertDraftFailed: "Не вдалося повернути відгук у чернетку. Спробуйте ще раз.",
   codes: {
     aiAccessRequired: "AI-доступ ще не схвалено.",
     aiSuspended: "AI-доступ призупинено.",

@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/components/i18n/i18n-provider";
 import type { MessageKey } from "@/lib/i18n/messages";
-import type { CvIdentitySuggestionsDTO, ProfileDTO, UpdateProfilePayload } from "@/lib/api-types";
+import type { CvIdentitySuggestionsDTO, ProfileDTO, ProfileLanguageDTO, UpdateProfilePayload } from "@/lib/api-types";
 import { buildIdentityRows, identityPatch, type IdentityFieldKey, type IdentityRow } from "@/lib/profile/identity";
 
 const LABEL_KEYS: Record<IdentityFieldKey, MessageKey> = {
@@ -15,6 +15,8 @@ const LABEL_KEYS: Record<IdentityFieldKey, MessageKey> = {
   contactEmail: "profile.personal.email",
   phone: "profile.personal.phone",
   city: "profile.personal.city",
+  linkedinUrl: "profile.personal.linkedin",
+  languages: "profile.search.languages",
 };
 
 function initialChecked(rows: IdentityRow[]): Record<IdentityFieldKey, boolean> {
@@ -24,6 +26,8 @@ function initialChecked(rows: IdentityRow[]): Record<IdentityFieldKey, boolean> 
     contactEmail: false,
     phone: false,
     city: false,
+    linkedinUrl: false,
+    languages: false,
   };
   for (const row of rows) checked[row.key] = row.defaultChecked;
   return checked;
@@ -44,6 +48,12 @@ export function IdentitySuggestions({ suggestions, profile, pending = false, onA
   const [checked, setChecked] = useState(() => initialChecked(rows));
   const hasRows = rows.length > 0;
   const anyChecked = rows.some((row) => checked[row.key]);
+
+  function languagesText(languages: ProfileLanguageDTO[]): string {
+    return languages
+      .map(({ language, level }) => `${language} ${level === "NATIVE" ? t("profile.search.levelNative") : level}`)
+      .join(", ");
+  }
 
   return (
     <div
@@ -75,10 +85,12 @@ export function IdentitySuggestions({ suggestions, profile, pending = false, onA
                 />
                 <Label htmlFor={id} className="min-h-11 flex-1 cursor-pointer flex-wrap gap-x-2 text-sm">
                   <span className="font-medium">{label}:</span>
-                  <span>{row.suggested}</span>
+                  <span>{row.languages ? languagesText(row.languages) : row.suggested}</span>
                   {row.current !== null ? (
                     <span className="text-xs font-normal text-[var(--gh-text-muted)]">
-                      {t("profile.cv.identityCurrent", { value: row.current })}
+                      {t("profile.cv.identityCurrent", {
+                        value: row.languages ? languagesText(profile.languages) : row.current,
+                      })}
                     </span>
                   ) : null}
                 </Label>

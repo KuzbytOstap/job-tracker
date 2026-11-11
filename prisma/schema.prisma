@@ -92,6 +92,12 @@ enum WorkFormat {
   HYBRID
 }
 
+enum Salutation {
+  MR
+  MRS
+  MS
+}
+
 enum StartAvailability {
   IMMEDIATELY
   ONE_WEEK
@@ -118,6 +124,7 @@ model JobApplication {
   reviewReasons           String[]        @default([])
   link                    String?
   status                  Status          @default(APPLIED)
+  isDraft                 Boolean         @default(false)
   hasTestTask             Boolean         @default(false)
   testTaskDone            Boolean         @default(false)
   salaryExpectation       String?
@@ -322,29 +329,32 @@ model StatusChange {
 }
 
 model UserProfile {
-  id                String           @id @default(cuid())
-  userId            String           @unique
-  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  firstName         String?
-  lastName          String?
-  contactEmail      String?
-  phone             String?
-  addressStreet     String?
-  addressPostalCode String?
-  addressCity       String?
-  addressRegion     String?
-  addressCountry    String?
-  salaryAmount      Int?
-  salaryCurrency    String?
-  salaryPeriod      SalaryPeriod?
-  employmentTypes   EmploymentType[] @default([])
-  workFormats       WorkFormat[]     @default([])
-  languages         Json             @default("[]")
-  startAvailability StartAvailability?
-  coverLetterPrompt String?
-  cvHintSnoozedAt   DateTime?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  salutation           Salutation?
+  firstName            String?
+  lastName             String?
+  contactEmail         String?
+  phone                String?
+  linkedinUrl          String?
+  addressStreet        String?
+  addressPostalCode    String?
+  addressCity          String?
+  addressRegion        String?
+  addressCountry       String?
+  salaryAmount         Int?
+  salaryCurrency       String?
+  salaryPeriod         SalaryPeriod?
+  employmentTypes      EmploymentType[]   @default([])
+  workFormats          WorkFormat[]       @default([])
+  languages            Json               @default("[]")
+  startAvailability    StartAvailability?
+  needsVisaSponsorship Boolean?
+  coverLetterPrompt    String?
+  cvHintSnoozedAt      DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 }
 
 model UserCv {
