@@ -3,7 +3,7 @@ export const DEFAULT_COVER_LETTER_PROMPT = [
   "",
   "Style: lively, concrete and direct. Write in the first person. No filler and no cliches such as \"passionate team player\" or \"I am writing to express my interest\".",
   "",
-  "Length: 150 to 250 words.",
+  "Length: 130 to 180 words.",
   "",
   "Structure:",
   "- Open with two sentences: the role, what is interesting about this particular project or company, and how it connects to my experience.",
