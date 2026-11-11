@@ -10,6 +10,7 @@ export const nav = {
   admin: "Admin",
   applicationsCount: { one: "{count} application", other: "{count} applications" },
   addApplication: "Add application",
+  refresh: "Refresh applications",
   signOut: "Sign out",
   settings: "Settings",
   profile: "Profile",
