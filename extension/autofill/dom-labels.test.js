@@ -113,6 +113,38 @@ describe("describeField", () => {
   });
 });
 
+describe("describeField on the current Zoho markup", () => {
+  it("finds the label above several single-field wrappers", () => {
+    render(`
+      <form>
+        <div class="row">
+          <label id="crc-label-rec-form_3100"><span><span>Last Name</span><span>*</span></span></label>
+          <div><crux-text-component id="rec-form_3100"><template></template><div><lyte-input id="3100"><div><input type="text" name="rec-form_3100"></div></lyte-input></div></crux-text-component></div>
+        </div>
+        <div class="row">
+          <label id="crc-label-rec-form_3124"><span><span>Country</span><span>*</span></span></label>
+          <div><crux-text-component id="rec-form_3124"><template></template><div><lyte-input id="3124"><div><input type="text" name="rec-form_3124"></div></lyte-input></div></crux-text-component></div>
+        </div>
+      </form>`);
+
+    expect(describeField($('[name="rec-form_3100"]'))).toMatchObject({ nearText: "Last Name *", required: true });
+    expect(describeField($('[name="rec-form_3124"]'))).toMatchObject({ nearText: "Country *", required: true });
+  });
+});
+
+describe("describeField with a label that points at the field name", () => {
+  it("reads labels whose for attribute matches the name of a field without an id", () => {
+    render(`
+      <form>
+        <div><label for="phone">Numer telefonu*</label><input type="tel" name="phone"></div>
+        <div><label for="content">Czemu chcesz dołączyć do ap?*</label><textarea name="content"></textarea></div>
+      </form>`);
+
+    expect(describeField($('[name="phone"]'))).toMatchObject({ label: "Numer telefonu*", required: true });
+    expect(describeField($('[name="content"]'))).toMatchObject({ label: "Czemu chcesz dołączyć do ap?*", required: true });
+  });
+});
+
 describe("isUsableControl", () => {
   it("skips hidden, disabled and readonly controls but keeps a styled file input", () => {
     render(`
@@ -172,6 +204,24 @@ describe("collectForms", () => {
     const [apply, report] = collectForms(document);
     expect(apply.meta).toMatchObject({ isReport: false, hasTextarea: true, hasFile: false });
     expect(apply.fields.map((field) => field.name)).toEqual(["message"]);
+    expect(report.meta.isReport).toBe(true);
+  });
+
+  it("keeps the Indeed questions form even with a report a problem button inside", () => {
+    render(`
+      <form id="questions">
+        <label for="q1">LinkedIn *</label><input id="q1" name="q_1">
+        <label for="q2">Current Location</label><input id="q2" name="q_2">
+        <button type="submit">Продовжити</button>
+        <button type="button">Повідомити про проблему</button>
+      </form>
+      <form id="report">
+        <input name="reason">
+        <button type="submit">Report a problem</button>
+      </form>
+    `);
+    const [questions, report] = collectForms(document);
+    expect(questions.meta.isReport).toBe(false);
     expect(report.meta.isReport).toBe(true);
   });
 

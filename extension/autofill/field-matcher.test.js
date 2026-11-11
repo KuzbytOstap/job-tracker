@@ -40,8 +40,54 @@ describe("FIELD_KINDS", () => {
       "salary",
       "coverLetter",
       "cv",
+      "linkedin",
+      "position",
+      "salutation",
       "other",
     ]);
+  });
+});
+
+describe("classifyField for LinkedIn", () => {
+  it("recognizes a LinkedIn field by label, name or url type", () => {
+    expect(kindOf({ label: "LinkedIn *" })).toBe("linkedin");
+    expect(kindOf({ name: "linkedinUrl" })).toBe("linkedin");
+    expect(kindOf({ type: "url", label: "LinkedIn profile" })).toBe("linkedin");
+  });
+
+  it("leaves other links and the LinkedIn source question to AI", () => {
+    expect(kindOf({ type: "url", label: "Portfolio" })).toBe("other");
+    expect(kindOf({ label: "Where did you hear about us? LinkedIn" })).toBe("other");
+  });
+});
+
+describe("classifyField for the salutation", () => {
+  it("recognizes a select by its Mr. and Mrs. options and a listbox by its name", () => {
+    expect(kindOf({ tag: "select", label: "First Name *", options: ["-None-", "Mr.", "Mrs.", "Ms."] })).toBe("salutation");
+    expect(kindOf({ tag: "combobox", type: "combobox", name: "Salutation", nearText: "First Name *" })).toBe("salutation");
+    expect(kindOf({ tag: "combobox", type: "combobox", name: "listbox-7", nearText: "First Name *" })).toBe("other");
+    expect(kindOf({ tag: "select", label: "Country", options: ["Poland", "Ukraine"] })).toBe("country");
+  });
+});
+
+describe("classifyField for the position applied for", () => {
+  it("recognizes the expansio position field and leaves the current position alone", () => {
+    expect(kindOf({ name: "your-subject", placeholder: "Position you apply for" })).toBe("position");
+    expect(kindOf({ label: "Applying for the role" })).toBe("position");
+    expect(kindOf({ label: "Current position" })).toBe("other");
+    expect(kindOf({ label: "Have you applied for a job with us before" })).toBe("other");
+  });
+});
+
+describe("classifyField with Polish labels", () => {
+  it("recognizes Polish name, phone, salary and address labels", () => {
+    expect(classifyField(field({ label: "Imię *" })).kind).toBe("firstName");
+    expect(classifyField(field({ label: "Nazwisko *" })).kind).toBe("lastName");
+    expect(classifyField(field({ label: "Imię i nazwisko" })).kind).toBe("fullName");
+    expect(classifyField(field({ label: "Telefon komórkowy *", type: "text" })).kind).toBe("phone");
+    expect(classifyField(field({ label: "Wymagania finansowe *" })).kind).toBe("salary");
+    expect(classifyField(field({ label: "Kraj" })).kind).toBe("country");
+    expect(classifyField(field({ label: "Miasto" })).kind).toBe("city");
   });
 });
 

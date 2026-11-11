@@ -33,6 +33,22 @@ describe("pickApplicationForm", () => {
     expect(pickApplicationForm([form({ recognizedCount: 2 })])).toBe(0);
   });
 
+  it("picks a step of employer questions only when it has a continue or submit button", () => {
+    expect(pickApplicationForm([form({ questionCount: 3, hasProgressAction: true })])).toBe(0);
+    expect(pickApplicationForm([form({ questionCount: 3, hasProgressAction: false })])).toBeNull();
+    expect(pickApplicationForm([form({ questionCount: 1, hasProgressAction: true })])).toBeNull();
+    expect(pickApplicationForm([form({ questionCount: 1, recognizedCount: 1, hasProgressAction: true })])).toBe(0);
+    expect(pickApplicationForm([form({ questionCount: 0, recognizedCount: 1, hasProgressAction: true })])).toBeNull();
+    expect(pickApplicationForm([form({ isSearch: true, questionCount: 3, hasProgressAction: true })])).toBeNull();
+  });
+
+  it("prefers a full application form over a lone resume uploader", () => {
+    const uploader = form({ hasFile: true, recognizedCount: 1, fieldCount: 1 });
+    const application = form({ hasFile: true, recognizedCount: 0, fieldCount: 13 });
+    expect(pickApplicationForm([application, uploader])).toBe(0);
+    expect(pickApplicationForm([uploader, application])).toBe(1);
+  });
+
   it("picks the candidate with the most recognized fields", () => {
     const forms = [
       form({ hasTextarea: true, recognizedCount: 1 }),

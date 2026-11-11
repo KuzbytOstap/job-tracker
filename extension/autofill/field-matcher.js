@@ -13,6 +13,9 @@ export const FIELD_KINDS = [
   "salary",
   "coverLetter",
   "cv",
+  "linkedin",
+  "position",
+  "salutation",
   "other",
 ];
 
@@ -65,6 +68,7 @@ const UNRELATED_NAME_PHRASES = [
 const UNRELATED_TEXT = /\breport\b|problem|проблем|скарг|жалоб|country code|dial code|calling code|код країни|код страны/;
 
 const AUTOCOMPLETE_KINDS = {
+  "honorific-prefix": "salutation",
   "given-name": "firstName",
   "family-name": "lastName",
   name: "fullName",
@@ -81,6 +85,8 @@ const AUTOCOMPLETE_KINDS = {
 };
 
 const NAME_RULES = [
+  ["salutation", ["salutation", "honorific", "honorific prefix"]],
+  ["linkedin", ["linkedin", "linked in"]],
   ["email", ["email", "e mail", "mail", "emailaddress"]],
   ["firstName", ["first name", "firstname", "fname", "given name", "givenname", "name first", "forename"]],
   ["lastName", ["last name", "lastname", "lname", "surname", "family name", "familyname", "name last"]],
@@ -97,28 +103,34 @@ const NAME_RULES = [
 ];
 
 const TEXT_RULES = [
+  ["salutation", /salutation|honorific|form of address|zwrot grzecznościowy|звертання|обращение/],
+  ["linkedin", /linked\s?in/],
+  [
+    "position",
+    /(position|role|job|vacancy) (that )?(you('re| are)? )?(apply|applying) for|applying for( the)? (position|role|job)|desired position|stanowisko, na kt|aplikujesz na|посад[аиу],? на як|вакансі[яю],? на як|должность,? на котор/,
+  ],
   ["street", /postal address|mailing address|поштов\S*\s+адрес|почтов\S*\s+адрес/],
-  ["postalCode", /\bzip\b|postal|post ?code|індекс|индекс/],
+  ["postalCode", /\bzip\b|postal|post ?code|індекс|индекс|kod pocztowy/],
   ["email", /e-?mail|\bmail\b|пошт|почт|електронн|электронн/],
   [
     "fullName",
-    /^name$|full name|your name|first and last name|name and surname|повне ім'я|ім'я (та|і|й) прізвище|ім'я,? прізвище|прізвище,? ім'я|піб|п\.і\.б|полное имя|имя и фамилия|имя,? фамилия|фамилия,? имя|фио|ф\.и\.о/,
+    /^name$|full name|your name|first and last name|name and surname|повне ім'я|ім'я (та|і|й) прізвище|ім'я,? прізвище|прізвище,? ім'я|піб|п\.і\.б|полное имя|имя и фамилия|имя,? фамилия|фамилия,? имя|фио|ф\.и\.о|imi[ęe] i nazwisko/,
   ],
-  ["firstName", /first name|given name|forename|ім'я|имя/],
-  ["lastName", /last name|surname|family name|прізвище|фамилия/],
-  ["phone", /phone|mobile|\btel\b|телефон|мобільн|мобильн/],
-  ["street", /street|address|вулиц|адрес|улиц/],
+  ["firstName", /first name|given name|forename|ім'я|имя|imi[ęe]/],
+  ["lastName", /last name|surname|family name|прізвище|фамилия|nazwisko/],
+  ["phone", /phone|mobile|\btel\b|телефон|мобільн|мобильн|telefon|kom[óo]rk/],
+  ["street", /street|address|вулиц|адрес|улиц|\bulica\b|\badres\b/],
   [
     "location",
-    /location|where are you based|based in|місцезнаходження|місце проживання|розташування|локаці|местоположение|местонахождение|место проживания|локаци/,
+    /location|where are you based|based in|місцезнаходження|місце проживання|розташування|локаці|местоположение|местонахождение|место проживания|локаци|miejsce zamieszkania/,
   ],
-  ["city", /\bcity\b|\btown\b|місто|міста|населений пункт|город|населенный пункт/],
+  ["city", /\bcity\b|\btown\b|місто|міста|населений пункт|город|населенный пункт|miasto|miejscowo/],
   ["region", /region|\bstate\b|province|област|регіон|регион/],
-  ["country", /country|країн|стран/],
-  ["salary", /salary|compensation|expected pay|desired pay|зарплат|заробітн|заработн|оклад/],
+  ["country", /country|країн|стран|\bkraj\b/],
+  ["salary", /salary|compensation|expected pay|desired pay|зарплат|заробітн|заработн|оклад|wynagrodzen|wymagania finansowe|oczekiwania finansowe/],
   [
     "coverLetter",
-    /cover(ing)? letter|motivation|\bmessage\b|супровідн|мотивац|повідомлення|(^| )лист( |$)|сопроводительн|сообщени|(^| )письмо( |$)/,
+    /cover(ing)? letter|motivation|\bmessage\b|супровідн|мотивац|повідомлення|(^| )лист( |$)|сопроводительн|сообщени|(^| )письмо( |$)|list motywacyjny/,
   ],
 ];
 
@@ -140,10 +152,15 @@ const INPUT_KINDS = new Set([
   "country",
   "location",
   "salary",
+  "linkedin",
+  "position",
 ]);
+const URL_KINDS = new Set(["linkedin"]);
 const NUMBER_KINDS = new Set(["phone", "postalCode", "salary"]);
 const TEXTAREA_KINDS = new Set(["coverLetter", "street", "salary"]);
-const SELECT_KINDS = new Set(["country", "region", "city"]);
+const SELECT_KINDS = new Set(["country", "region", "city", "salutation"]);
+const COMBOBOX_KINDS = new Set(["salutation"]);
+const SALUTATION_WORDS = new Set(["mr", "mrs", "ms", "miss", "mx", "dr", "pan", "pani", "пан", "пані", "herr", "frau", "господин", "госпожа"]);
 const NO_KINDS = new Set();
 const NAME_PART_KINDS = new Set(["firstName", "lastName"]);
 
@@ -190,9 +207,11 @@ function textSources(d) {
 }
 
 function allowedKinds(tag, type) {
+  if (tag === "combobox") return COMBOBOX_KINDS;
   if (tag === "textarea") return TEXTAREA_KINDS;
   if (tag === "select") return SELECT_KINDS;
   if (type === "number") return NUMBER_KINDS;
+  if (type === "url") return URL_KINDS;
   if (TEXT_INPUT_TYPES.has(type)) return INPUT_KINDS;
   return NO_KINDS;
 }
@@ -237,6 +256,12 @@ function classifyFile(d, names) {
   return OTHER;
 }
 
+function isSalutationOptions(options) {
+  if (!Array.isArray(options)) return false;
+  const words = options.map((option) => lower(option).replace(/[.\s]/g, ""));
+  return words.filter((word) => SALUTATION_WORDS.has(word)).length >= 2;
+}
+
 export function isDeniedField(d) {
   const type = lower(d.type);
   if (DENIED_TYPES.has(type)) return true;
@@ -254,6 +279,7 @@ export function classifyField(d) {
   const allowed = allowedKinds(tag, type);
   if (allowed.size === 0) return OTHER;
   if (isUnrelated(d, names)) return OTHER;
+  if (tag === "select" && isSalutationOptions(d.options)) return { kind: "salutation", confidence: "high" };
 
   const fromAutocomplete = AUTOCOMPLETE_KINDS[autocompleteToken(d.autocomplete)];
   if (fromAutocomplete && allowed.has(fromAutocomplete)) {

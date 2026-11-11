@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, fill, highlightSubmit, scan, showNotice } from "./content.js";
+import { click, diagnose, fill, focusNextPending, highlightSubmit, scan, showNotice } from "./content.js";
 
 const ZOHO = `
   <div class="job-header">
@@ -87,6 +87,72 @@ const DJINNI = `
     <label for="flag_msg">Повідомити про проблему</label>
     <textarea id="flag_msg" name="flag_msg"></textarea>
     <button type="submit">Надіслати</button>
+  </form>
+`;
+
+const QUESTION_STEP = `
+  <main>
+    <h1>Дайте відповіді на ці запитання роботодавця</h1>
+    <div class="questions">
+      <fieldset>
+        <legend>Do you speak English fluently? *</legend>
+        <label><input type="radio" name="q1" value="yes"> Yes</label>
+        <label><input type="radio" name="q1" value="no"> No</label>
+      </fieldset>
+      <fieldset>
+        <legend>Will you require visa sponsorship now or in the future? *</legend>
+        <label><input type="radio" name="q2" value="yes"> Yes</label>
+        <label><input type="radio" name="q2" value="no"> No</label>
+      </fieldset>
+    </div>
+    <button type="button">Продовжити</button>
+  </main>
+`;
+
+const LANGUAGE_CHECKBOXES = `
+  <form>
+    <label for="first">Imię *</label><input id="first" type="text" name="first">
+    <label for="last">Nazwisko *</label><input id="last" type="text" name="last">
+    <div class="question">
+      <p>Twoja znajomość j. polskiego. *</p>
+      <div class="options">
+        <label><input type="checkbox" name="pl" value="1"> A1</label>
+        <label><input type="checkbox" name="pl" value="2"> A2</label>
+        <label><input type="checkbox" name="pl" value="3"> B1</label>
+        <label><input type="checkbox" name="pl" value="7"> ojczysty</label>
+      </div>
+    </div>
+    <label><input type="checkbox" name="consent"> * Informujemy, że administratorem Twoich danych w procesie rekrutacji jest Axence Sp. z o.o.</label>
+    <button type="submit">Send</button>
+  </form>
+`;
+
+const TRAFFIT_QUESTIONS = `
+  <form>
+    <fieldset>
+      <legend>Dodatkowe pytania</legend>
+      <div class="form-group question">
+        <label class="required">Twoja znajomość j. polskiego.</label> <span class="required-star">*</span>
+        <div id="pl-levels">
+          <div class="custom-control"><input type="checkbox" id="pl0" name="props[1903][]" value="a0"><label for="pl0">A1</label></div>
+          <div class="custom-control"><input type="checkbox" id="pl1" name="props[1903][]" value="a1"><label for="pl1">A2</label></div>
+          <div class="custom-control"><input type="checkbox" id="pl2" name="props[1903][]" value="ojczysty0"><label for="pl2">ojczysty</label></div>
+        </div>
+      </div>
+      <div class="form-group question">
+        <label class="required">Twoja znajomość j. angielskiego</label> <span class="required-star">*</span>
+        <select class="selectized" name="props[1904][]" multiple style="display: none"></select>
+        <div class="selectize-control multi">
+          <div class="selectize-input items"><input type="text" placeholder="Kliknij, aby rozwinąć listę."></div>
+          <div class="selectize-dropdown"><div class="selectize-dropdown-content">
+            <div class="option" data-selectable data-value="b1">B2</div>
+            <div class="option" data-selectable data-value="c0">C1</div>
+          </div></div>
+        </div>
+      </div>
+      <label for="portfolio">Link do portoflio</label><input id="portfolio" type="text">
+    </fieldset>
+    <button type="submit">Wyślij</button>
   </form>
 `;
 
@@ -553,6 +619,49 @@ describe("fill", () => {
     expect(autofillInput.files).toHaveLength(0);
   });
 
+  it("counts the CV as attached when the site takes the file and clears its input", () => {
+    render(`
+      <form>
+        <div>
+          <div><input type="file" name="file" id="file"></div>
+          <p>Plik z CV</p>
+          <label for="file"><div>Dodaj plik</div></label>
+        </div>
+        <button type="submit">Wyślij</button>
+      </form>`);
+    const input = $('[name="file"]');
+    let assigned = [];
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      get: () => assigned,
+      set: (value) => {
+        assigned = value;
+      },
+    });
+    input.addEventListener("change", () => {
+      assigned = [];
+    });
+    class FakeDataTransfer {
+      constructor() {
+        const files = [];
+        this.files = files;
+        this.items = { add: (file) => files.push(file) };
+      }
+    }
+    vi.stubGlobal("DataTransfer", FakeDataTransfer);
+
+    const cv = byKind(scan(document, window), "cv")[0];
+    const outcome = fill(document, window, {
+      fields: [],
+      ticks: [],
+      files: [{ id: cv.id, name: "cv.pdf", mime: "application/pdf", base64: btoa("%PDF-1.4 test") }],
+    });
+    vi.unstubAllGlobals();
+
+    expect(outcome).toEqual({ filled: [cv.id], failed: [] });
+    expect(byKind(scan(document, window), "cv")[0].filled).toBe(true);
+  });
+
   it("reports ids it does not know", () => {
     render(BINARIKS);
     scan(document, window);
@@ -675,7 +784,7 @@ describe("click with a classifier that allows everything", () => {
 
   it("still refuses final submit buttons on its own", async () => {
     vi.resetModules();
-    vi.doMock("./button-classifier.js", () => ({ classifyButton: () => "next", isClickable: () => true }));
+    vi.doMock("./button-classifier.js", () => ({ classifyButton: () => "next", isClickable: () => true, isProgressAction: () => false }));
     const content = await import("./content.js");
     render(BINARIKS + APPLY_INSIDE_FORM);
     $(".career-form").prepend($(".share"));
@@ -694,7 +803,7 @@ describe("click with a classifier that allows everything", () => {
 
   it("refuses next buttons outside the application form and open buttons next to form controls", async () => {
     vi.resetModules();
-    vi.doMock("./button-classifier.js", () => ({ classifyButton: () => "next", isClickable: () => true }));
+    vi.doMock("./button-classifier.js", () => ({ classifyButton: () => "next", isClickable: () => true, isProgressAction: () => false }));
     const content = await import("./content.js");
     render(BINARIKS);
     const result = content.scan(document, window);
@@ -703,7 +812,7 @@ describe("click with a classifier that allows everything", () => {
     expect(shareSpy).not.toHaveBeenCalled();
 
     vi.resetModules();
-    vi.doMock("./button-classifier.js", () => ({ classifyButton: () => "open", isClickable: () => true }));
+    vi.doMock("./button-classifier.js", () => ({ classifyButton: () => "open", isClickable: () => true, isProgressAction: () => false }));
     const openContent = await import("./content.js");
     render(FORMLESS_SIGN_IN);
     const formless = openContent.scan(document, window);
@@ -747,6 +856,335 @@ describe("highlightSubmit", () => {
   it("finds nothing on a page without an application form", () => {
     render(DOU);
     expect(highlightSubmit(document)).toEqual({ found: false, label: null });
+  });
+});
+
+describe("Traffit style questions", () => {
+  it("names a checkbox group by its own question, not by the section legend", () => {
+    render(TRAFFIT_QUESTIONS);
+    const question = scan(document, window).fields.find((field) => field.type === "checkbox");
+
+    expect(question.label).toContain("Twoja znajomość j. polskiego");
+    expect(question.label).not.toContain("Dodatkowe pytania");
+  });
+
+  it("picks an option in a selectize list instead of typing into its search box", () => {
+    render(TRAFFIT_QUESTIONS);
+    const control = document.querySelector(".selectize-control");
+    control.querySelector('[data-value="b1"]').addEventListener("click", () => {
+      const item = document.createElement("div");
+      item.className = "item";
+      item.textContent = "B2";
+      control.querySelector(".selectize-input").prepend(item);
+    });
+    const result = scan(document, window);
+    const english = result.fields.find((field) => field.label.includes("angielskiego"));
+
+    expect(fill(document, window, { fields: [{ id: english.id, value: "B2" }], ticks: [], files: [] })).toEqual({
+      filled: [english.id],
+      failed: [],
+    });
+    expect(control.querySelector(".selectize-input input").value).toBe("");
+    expect(scan(document, window).fields.find((field) => field.label.includes("angielskiego")).filled).toBe(true);
+  });
+});
+
+describe("checkbox option groups", () => {
+  it("asks a group of short checkboxes as one question and keeps a consent apart", () => {
+    render(LANGUAGE_CHECKBOXES);
+    const result = scan(document, window);
+    const question = result.fields.find((field) => field.type === "checkbox");
+
+    expect(result.fields.filter((field) => field.type === "checkbox")).toHaveLength(1);
+    expect(question).toMatchObject({ kind: "other", options: ["A1", "A2", "B1", "ojczysty"], filled: false });
+    expect(result.consents).toHaveLength(1);
+    expect(result.consents[0].decision).toBe("tick");
+  });
+
+  it("ticks the chosen option of the group", () => {
+    render(LANGUAGE_CHECKBOXES);
+    const result = scan(document, window);
+    const question = result.fields.find((field) => field.type === "checkbox");
+
+    expect(fill(document, window, { fields: [{ id: question.id, value: "A2" }], ticks: [], files: [] })).toEqual({
+      filled: [question.id],
+      failed: [],
+    });
+    expect($('input[name="pl"][value="2"]').checked).toBe(true);
+    expect($('input[name="pl"][value="1"]').checked).toBe(false);
+  });
+});
+
+describe("employer question steps", () => {
+  it("treats a step with only employer questions and a continue button as a form", () => {
+    render(QUESTION_STEP);
+    const result = scan(document, window);
+
+    expect(result.hasApplicationForm).toBe(true);
+    expect(result.fields.filter((field) => field.kind === "other" && field.type === "radio")).toHaveLength(2);
+  });
+
+  it("ignores the same questions without a continue or submit button", () => {
+    render(QUESTION_STEP.replace('<button type="button">Продовжити</button>', ""));
+
+    expect(scan(document, window).hasApplicationForm).toBe(false);
+  });
+});
+
+describe("submit watch", () => {
+  function startWatch({ wrapInForm = false } = {}) {
+    vi.useFakeTimers();
+    const sendMessage = vi.fn(async () => ({ ok: true }));
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    render(ZOHO);
+    const container = document.querySelector(".rec-form");
+    let form = null;
+    if (wrapInForm) {
+      form = document.createElement("form");
+      container.replaceWith(form);
+      form.append(container);
+    }
+    $('input[name="rec-form_36921000000003098"]').value = "Ostap";
+    $('input[name="rec-form_36921000000003100"]').value = "Kuzbyt";
+    $('input[name="rec-form_36921000000003102"]').value = "ostap@example.com";
+    const button = elementByText("button", "Submit Application");
+    button.scrollIntoView = vi.fn();
+    highlightSubmit(document);
+    return { sendMessage, container, form, button };
+  }
+
+  function finish() {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+
+  it("reports Send once the filled form is gone and no new form took its place", () => {
+    const { sendMessage, container, button } = startWatch();
+
+    button.click();
+    vi.advanceTimersByTime(1000);
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    container.remove();
+    vi.advanceTimersByTime(600);
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith({ type: "JT_SUBMITTED" });
+    finish();
+  });
+
+  it("does not report Send while the form keeps its values and reports it once the site clears them", () => {
+    const { sendMessage, form } = startWatch({ wrapInForm: true });
+
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    vi.advanceTimersByTime(25000);
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    for (const input of form.querySelectorAll('input[type="text"]')) input.value = "";
+    vi.advanceTimersByTime(600);
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: "JT_SUBMITTED" });
+    finish();
+  });
+
+  it("reports the next step when new fields replace the filled ones", () => {
+    const { sendMessage, container, button } = startWatch();
+
+    button.click();
+    container.innerHTML = `
+      <div class="row"><label for="q1">LinkedIn *</label><input id="q1" name="q_1"></div>
+      <div class="row"><label for="q2">Current Location</label><input id="q2" name="q_2"></div>
+      <button type="button">Продовжити</button>`;
+    vi.advanceTimersByTime(600);
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: "JT_NEXT_STEP" });
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: "JT_SUBMITTED" });
+    finish();
+  });
+
+  it("leaves the decision to the background when the page unloads after Send", () => {
+    const { sendMessage, form } = startWatch({ wrapInForm: true });
+
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: "JT_SUBMIT_PENDING" });
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: "JT_SUBMITTED" });
+    finish();
+  });
+
+  it("treats the same form drawn again empty as sent, not as a next step", () => {
+    const { sendMessage, container, button } = startWatch();
+    const html = container.innerHTML;
+
+    button.click();
+    container.innerHTML = html;
+    vi.advanceTimersByTime(600);
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: "JT_SUBMITTED" });
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: "JT_NEXT_STEP" });
+    finish();
+  });
+
+  it("asks AI about a message that appears while the form stays filled", async () => {
+    const { sendMessage, button } = startWatch();
+    let lines = ["Senior Frontend Engineer", "Submit Application"];
+    Object.defineProperty(document.body, "innerText", { configurable: true, get: () => lines.join("\n") });
+
+    button.click();
+    lines = [...lines, "Wiadomość została wysłana. Dziękujemy."];
+    vi.advanceTimersByTime(2600);
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: "JT_SUBMIT_TEXT",
+      texts: ["Wiadomość została wysłana. Dziękujemy."],
+    });
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: "JT_SUBMITTED" });
+    delete document.body.innerText;
+    vi.advanceTimersByTime(25000);
+    finish();
+  });
+
+  it("ignores a cancel button even when it closes the form", () => {
+    const { sendMessage, container } = startWatch();
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    container.querySelector(".actions").append(cancel);
+
+    cancel.click();
+    container.remove();
+    vi.advanceTimersByTime(25000);
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    finish();
+  });
+});
+
+describe("ARIA listbox fields", () => {
+  const ZOHO_SALUTATION = `
+    <form>
+      <div class="row">
+        <label><span>First Name</span><span>*</span></label>
+        <div>
+          <div role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="Salutation" tabindex="0">-None-</div>
+          <div id="Salutation" role="listbox" hidden>
+            <div role="option">-None-</div><div role="option">Mr.</div><div role="option">Mrs.</div><div role="option">Ms.</div>
+          </div>
+          <input type="text" name="first_name">
+        </div>
+      </div>
+      <div class="row"><label for="email">Email</label><input id="email" type="email" name="email"></div>
+      <div class="row"><label for="cv">Resume</label><input id="cv" type="file" name="cv"></div>
+    </form>`;
+
+  function wireListbox() {
+    const combo = $('[role="combobox"]');
+    const list = $("#Salutation");
+    combo.addEventListener("click", () => {
+      list.hidden = false;
+      combo.setAttribute("aria-expanded", "true");
+    });
+    for (const option of list.querySelectorAll('[role="option"]')) {
+      option.addEventListener("click", () => {
+        combo.textContent = option.textContent;
+        list.hidden = true;
+      });
+    }
+    return combo;
+  }
+
+  it("lists the salutation box as a field and picks the option from the profile", async () => {
+    render(ZOHO_SALUTATION);
+    const combo = wireListbox();
+
+    const result = scan(document, window);
+    const salutation = result.fields.find((field) => field.kind === "salutation");
+    expect(salutation).toMatchObject({ type: "combobox", filled: false, label: "Salutation" });
+
+    const outcome = await fill(document, window, {
+      fields: [{ id: salutation.id, value: "Mr.|Mr|Pan" }],
+      ticks: [],
+      files: [],
+    });
+
+    expect(outcome).toEqual({ filled: [salutation.id], failed: [] });
+    expect(combo.textContent).toBe("Mr.");
+  });
+
+  it("reports a missing option without leaving a wrong choice", async () => {
+    render(ZOHO_SALUTATION);
+    const combo = wireListbox();
+    const salutation = scan(document, window).fields.find((field) => field.kind === "salutation");
+
+    const outcome = await fill(document, window, { fields: [{ id: salutation.id, value: "Herr" }], ticks: [], files: [] });
+
+    expect(outcome).toEqual({ filled: [], failed: [{ id: salutation.id, reason: "no_option" }] });
+    expect(combo.textContent).toBe("-None-");
+  });
+});
+
+describe("explicit scan", () => {
+  it("fills a small form the strict rules would skip when the user asked for it", () => {
+    render(`
+      <main>
+        <div class="questions">
+          <label for="q1">Portfolio</label><input id="q1" name="q_1">
+        </div>
+      </main>`);
+
+    expect(scan(document, window).hasApplicationForm).toBe(false);
+    const result = scan(document, window, { explicit: true });
+
+    expect(result.hasApplicationForm).toBe(true);
+    expect(result.fields.map((field) => field.label)).toEqual(["Portfolio"]);
+  });
+
+  it("keeps the apply button flow instead of grabbing a stray form", () => {
+    render(`
+      <main>
+        <p>Senior Engineer at Acme</p>
+        <button type="button">Apply</button>
+        <div class="filters"><label for="f1">Sort by</label><select id="f1"><option>Newest</option></select></div>
+      </main>`);
+
+    expect(scan(document, window, { explicit: true }).hasApplicationForm).toBe(false);
+  });
+});
+
+describe("diagnose", () => {
+  it("describes forms, fields and buttons without field values", () => {
+    render(ZOHO);
+    $('input[name="rec-form_36921000000003098"]').value = "Ostap";
+
+    const report = diagnose(document);
+
+    expect(report.hasApplicationForm).toBe(true);
+    const first = report.forms.flatMap((form) => form.fields).find((field) => field.name === "rec-form_36921000000003098");
+    expect(first).toMatchObject({ kind: "firstName", filled: true });
+    expect(JSON.stringify(report)).not.toContain("Ostap");
+    expect(report.buttons.some((button) => button.text === "Submit Application")).toBe(true);
+  });
+});
+
+describe("focusNextPending", () => {
+  it("walks through the empty required fields one by one", () => {
+    render(ZOHO);
+    const firstName = $('input[name="rec-form_36921000000003098"]');
+    const lastName = $('input[name="rec-form_36921000000003100"]');
+    firstName.scrollIntoView = vi.fn();
+    lastName.scrollIntoView = vi.fn();
+
+    expect(focusNextPending(document)).toMatchObject({ found: true });
+    expect(document.activeElement).toBe(firstName);
+    focusNextPending(document);
+    expect(document.activeElement).toBe(lastName);
+  });
+
+  it("finds nothing on a page without a form", () => {
+    render(DOU);
+    expect(focusNextPending(document)).toEqual({ found: false, remaining: 0 });
   });
 });
 

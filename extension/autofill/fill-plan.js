@@ -8,6 +8,7 @@ function descriptorFor(field) {
     placeholder: field.placeholder ?? "",
     nearText: field.nearText ?? field.label ?? "",
     maxLength: field.maxLength ?? -1,
+    options: Array.isArray(field.options) ? field.options : [],
   };
 }
 
@@ -64,9 +65,16 @@ export function buildFillPlan({ scan, values, letter, cvChosen }) {
   }
 
   const consents = scan?.consents ?? [];
-  const ticks = consents.filter((item) => item.decision === "tick" && !item.checked).map((item) => item.id);
+  const masters = consents.filter((item) => item.reason === "accept_all");
+  const others = consents.filter((item) => item.reason !== "accept_all");
+  const allSafe = others.length > 0 && others.every((item) => item.checked || item.decision !== "warn");
+  const masterTicks = allSafe ? masters.filter((item) => !item.checked).map((item) => item.id) : [];
+  const ticks = [
+    ...masterTicks,
+    ...others.filter((item) => item.decision === "tick" && !item.checked).map((item) => item.id),
+  ];
   const warnings = consents
-    .filter((item) => item.decision === "warn" && !item.checked)
+    .filter((item) => item.decision === "warn" && !item.checked && !masterTicks.includes(item.id))
     .map((item) => ({ kind: "consent", text: item.text, reason: item.reason }));
 
   return { fields, ticks, files, skipped, warnings };

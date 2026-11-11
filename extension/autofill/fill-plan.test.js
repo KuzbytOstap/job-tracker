@@ -164,6 +164,30 @@ describe("buildFillPlan consents", () => {
     expect(result.warnings).toEqual([{ kind: "consent", text: "c3 text", reason: "future_use" }]);
   });
 
+  it("ticks an accept all box first when every other consent is safe", () => {
+    const result = plan({
+      consents: [
+        consent("c1", "tick"),
+        consent("c2", "tick", { reason: "future_recruitment" }),
+        consent("all", "warn", { reason: "accept_all" }),
+      ],
+    });
+    expect(result.ticks).toEqual(["all", "c1", "c2"]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("leaves an accept all box alone when another consent goes beyond the application", () => {
+    const result = plan({
+      consents: [
+        consent("c1", "tick"),
+        consent("c2", "warn", { reason: "marketing" }),
+        consent("all", "warn", { reason: "accept_all" }),
+      ],
+    });
+    expect(result.ticks).toEqual(["c1"]);
+    expect(result.warnings.map((warning) => warning.reason)).toEqual(["marketing", "accept_all"]);
+  });
+
   it("does not warn about a warn consent the user already checked", () => {
     const result = plan({ consents: [consent("c1", "warn", { checked: true })] });
     expect(result.ticks).toEqual([]);

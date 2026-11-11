@@ -1,17 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Job Tracker Capture",
-  "version": "0.3.0",
+  "version": "0.11.0",
   "description": "Add the job posting you are viewing to Job Tracker in two clicks.",
   "action": {
-    "default_title": "Track this application",
-    "default_popup": "popup.html"
+    "default_title": "Open Job Tracker"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
   },
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel", "tabs"],
   "host_permissions": [
     "https://job-tracker-ebon-psi-47.vercel.app/*",
     "http://localhost:3000/*",

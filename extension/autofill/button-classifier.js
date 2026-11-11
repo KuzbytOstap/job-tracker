@@ -13,9 +13,22 @@ const SUBMIT_WORDS = [
   /отправ/,
   /заверш/,
   /подтверд/,
+  /wyślij/,
+  /prześlij/,
+  /zatwierdź/,
 ];
 
-const NEXT_WORDS = [/\bnext\b/, /\bcontinue\b/, /далі/, /продовжи/, /наступн/, /далее/, /продолжи/, /следующ/];
+const NEXT_WORDS = [
+  /\bnext\b/,
+  /\bcontinue\b/,
+  /далі/,
+  /продовжи/,
+  /наступн/,
+  /далее/,
+  /продолжи/,
+  /следующ/,
+  /\bdalej\b/,
+];
 
 const OPEN_WORDS = [
   /\bapply\b/,
@@ -72,6 +85,12 @@ export function classifyButton({ text, type, insideFormWithVisibleInputs, hasApp
     return hasApplicationForm ? "other" : "open";
   }
   return submitsForm ? "submit" : "other";
+}
+
+export function isProgressAction(text) {
+  const normalized = normalize(text);
+  if (!normalized || matchesAny(normalized, NOT_ACTION_WORDS)) return false;
+  return matchesAny(normalized, SUBMIT_WORDS) || matchesAny(normalized, NEXT_WORDS);
 }
 
 export function isClickable(kind) {

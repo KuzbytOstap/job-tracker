@@ -35,7 +35,9 @@ const MAX_SEARCH_FORM_FIELDS = 3;
 const MAX_LABEL_CHARS = 150;
 const MAX_CHOICE_TEXT_CHARS = 1000;
 const MAX_OPTIONS = 50;
-const PRECEDING = { forward: false, maxDepth: 4, maxControls: 2, maxLength: MAX_LABEL_CHARS };
+const MAX_OPTION_LABEL_CHARS = 40;
+const OPTION_GROUP_DEPTH = 3;
+const PRECEDING = { forward: false, maxDepth: 8, maxControls: 2, maxLength: MAX_LABEL_CHARS };
 const OWN_WRAPPER_PRECEDING = { forward: false, maxDepth: 1, maxControls: 1, maxLength: MAX_LABEL_CHARS };
 const OWN_WRAPPER_FOLLOWING = { forward: true, maxDepth: 1, maxControls: 1, maxLength: MAX_LABEL_CHARS };
 const CHOICE_FOLLOWING = { forward: true, maxDepth: 3, maxControls: 1, maxLength: MAX_CHOICE_TEXT_CHARS };
@@ -129,7 +131,16 @@ function containsControl(el) {
 }
 
 function labelsOtherControl(el, field) {
-  return el.tagName === "LABEL" && Boolean(el.htmlFor) && el.htmlFor !== field.id;
+  if (el.tagName !== "LABEL" || !el.htmlFor || el.htmlFor === field.id) return false;
+  const target = el.ownerDocument.getElementById(el.htmlFor);
+  return Boolean(target) && target !== field;
+}
+
+function nameLabels(el) {
+  const name = attribute(el, "name");
+  if (!name || (el.labels && el.labels.length > 0) || el.ownerDocument.getElementById(name)) return [];
+  const scope = el.form ?? el.ownerDocument;
+  return [...scope.querySelectorAll("label[for]")].filter((label) => label.htmlFor === name);
 }
 
 function siblingText(sibling, win, maxLength) {
@@ -155,6 +166,7 @@ function adjacentText(field, start, options, win) {
       sibling;
       sibling = forward ? sibling.nextSibling : sibling.previousSibling
     ) {
+      if (sibling.nodeType === ELEMENT_NODE && isHiddenNode(sibling, win)) continue;
       if (sibling.nodeType === ELEMENT_NODE && (containsControl(sibling) || labelsOtherControl(sibling, field))) {
         blocked = true;
         break;
@@ -176,7 +188,7 @@ function adjacentText(field, start, options, win) {
 }
 
 function explicitLabel(el, win) {
-  const parts = [...(el.labels ?? [])].map((label) => textOf(label, win));
+  const parts = [...(el.labels ?? []), ...nameLabels(el)].map((label) => textOf(label, win));
   for (const id of attribute(el, "aria-labelledby").split(" ").filter(Boolean)) {
     const target = el.ownerDocument.getElementById(id);
     if (target) parts.push(textOf(target, win));
@@ -198,18 +210,57 @@ export function radioGroup(el) {
   );
 }
 
+function containerCheckboxes(el) {
+  let node = el.parentElement;
+  for (let depth = 0; node && depth < OPTION_GROUP_DEPTH; depth += 1, node = node.parentElement) {
+    const boxes = [...node.querySelectorAll('input[type="checkbox"]')];
+    if (boxes.length < 2) continue;
+    const others = node.querySelectorAll(
+      'input:not([type="checkbox"]):not([type="hidden"]), select, textarea',
+    ).length;
+    return others === 0 ? boxes : [el];
+  }
+  return [el];
+}
+
+export function checkboxGroup(el) {
+  if (inputType(el) !== "checkbox") return [el];
+  if (el.name) {
+    const owner = el.form ?? null;
+    const scope = owner ?? el.ownerDocument;
+    const named = [...scope.querySelectorAll('input[type="checkbox"]')].filter(
+      (box) => box.name === el.name && (box.form ?? null) === owner,
+    );
+    if (named.length >= 2) return named;
+  }
+  return containerCheckboxes(el);
+}
+
+export function isOptionGroup(el) {
+  const group = checkboxGroup(el);
+  if (group.length < 2) return false;
+  return group.every((box) => {
+    const label = normalizeText(choiceLabel(box));
+    return label.length > 0 && label.length <= MAX_OPTION_LABEL_CHARS;
+  });
+}
+
 function commonAncestor(elements) {
   let ancestor = elements[0].parentElement;
   while (ancestor && !elements.every((el) => ancestor.contains(el))) ancestor = ancestor.parentElement;
   return ancestor ?? elements[0].ownerDocument.body ?? elements[0].ownerDocument.documentElement;
 }
 
-function groupLabel(el, win) {
-  const legend = el.closest("fieldset")?.querySelector("legend");
-  if (legend) return textOf(legend, win);
-  const group = el.closest('[role="radiogroup"]');
-  if (!group) return "";
-  return attribute(group, "aria-label") || explicitLabel(group, win);
+function groupLabel(el, win, group) {
+  const fieldset = el.closest("fieldset");
+  const legend = fieldset?.querySelector("legend");
+  if (legend) {
+    const controls = fieldset.querySelectorAll('input:not([type="hidden"]), select, textarea').length;
+    return controls <= group.length ? textOf(legend, win) : "";
+  }
+  const radiogroup = el.closest('[role="radiogroup"]');
+  if (!radiogroup) return "";
+  return attribute(radiogroup, "aria-label") || explicitLabel(radiogroup, win);
 }
 
 function fieldNearText(el, win) {
@@ -236,10 +287,16 @@ export function describeField(el) {
   if (type === "radio") {
     const group = radioGroup(el);
     const start = group.length > 1 ? commonAncestor(group) : el;
-    label = groupLabel(el, win);
+    label = groupLabel(el, win, group);
     nearText = adjacentText(el, start, { ...PRECEDING, maxControls: group.length + 1 }, win);
     options = group.map((radio) => choiceLabel(radio)).filter(Boolean).slice(0, MAX_OPTIONS);
     required = required || group.some((radio) => radio.required);
+  } else if (type === "checkbox" && isOptionGroup(el)) {
+    const group = checkboxGroup(el);
+    label = groupLabel(el, win, group);
+    nearText = adjacentText(el, commonAncestor(group), { ...PRECEDING, maxControls: group.length + 1 }, win);
+    options = group.map((box) => normalizeText(choiceLabel(box))).filter(Boolean).slice(0, MAX_OPTIONS);
+    required = required || group.some((box) => box.required);
   } else if (CHOICE_TYPES.has(type)) {
     label = explicitLabel(el, win);
     nearText = adjacentText(el, el, CHOICE_FOLLOWING, win) || adjacentText(el, el, PRECEDING, win);
@@ -266,6 +323,7 @@ export function describeField(el) {
     required,
     maxLength: typeof el.maxLength === "number" && el.maxLength > 0 ? el.maxLength : 0,
     options,
+    optionGroup: type === "checkbox" && options.length > 0,
   };
 }
 
@@ -291,10 +349,12 @@ function isReportScope(scope, controls, win) {
   }
   if (scope.tagName !== "FORM") return false;
   if (REPORT_ATTRIBUTE_PATTERN.test(scopeAttributes(scope, ["id", "name", "action", "class"]))) return true;
-  const headings = [...scope.querySelectorAll("legend, h1, h2, h3, h4, h5, h6, label, button")]
+  const headings = [...scope.querySelectorAll("legend, h1, h2, h3, h4, h5, h6, label")]
     .map((el) => textOf(el, win))
     .join(" ");
-  return REPORT_TEXT_PATTERN.test(headings);
+  if (REPORT_TEXT_PATTERN.test(headings)) return true;
+  const buttons = [...scope.querySelectorAll("button")].map((el) => textOf(el, win)).filter(Boolean);
+  return buttons.length > 0 && buttons.every((text) => REPORT_TEXT_PATTERN.test(text));
 }
 
 function scopeHeadings(scope, win) {

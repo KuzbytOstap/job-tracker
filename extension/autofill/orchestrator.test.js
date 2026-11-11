@@ -648,9 +648,228 @@ describe("orchestrator messages", () => {
     await harness.send({ type: "JT_RUN_START", tabId: harness.tabId, mode: "fill_and_save", cvId: null });
     const state = await harness.finished();
 
-    expect(posted).toEqual(capture);
+    expect(posted).toEqual({ ...capture, draft: true });
     expect(state.report.save).toBe("saved");
     expect(state.applicationId).toBe("app1");
+  });
+
+  it("tracks the saved draft on the tab and marks it sent when the page reports Send", async () => {
+    const harness = setup({
+      url: "https://jobs.dou.ua/companies/binariks/vacancies/1/",
+      scans: [scanOf()],
+      routes: {
+        "GET /api/profile": PROFILE,
+        "POST /api/applications/from-page": { status: "created", application: { ...APPLICATION, isDraft: true } },
+        "POST /api/applications/app1/submitted": { changed: true, application: { ...APPLICATION, isDraft: false } },
+      },
+    });
+
+    await harness.send({ type: "JT_RUN_START", tabId: harness.tabId, mode: "fill_and_save", cvId: null });
+    await harness.finished();
+    expect(harness.session.get(`jt-track:${harness.tabId}`)).toEqual({
+      applicationId: "app1",
+      company: "Binariks",
+      position: "Senior Frontend Engineer",
+      draft: true,
+      submittedAt: null,
+    });
+
+    const response = await new Promise((resolve) => {
+      const keepOpen = harness.listeners.message(
+        { type: "JT_SUBMITTED" },
+        { id: "ext", tab: { id: harness.tabId }, frameId: 0 },
+        resolve,
+      );
+      expect(keepOpen).toBe(true);
+    });
+
+    expect(response).toEqual({ ok: true });
+    expect(harness.fetchPaths()).toContain("POST /api/applications/app1/submitted");
+    expect(harness.session.get(`jt-track:${harness.tabId}`)).toMatchObject({ draft: false, submittedAt: expect.any(Number) });
+  });
+
+  it("ignores a Send report from a frame or from a tab without a tracked application", async () => {
+    const harness = setup({ url: "https://jobs.dou.ua/companies/binariks/vacancies/1/", scans: [scanOf()] });
+
+    expect(
+      harness.listeners.message({ type: "JT_SUBMITTED" }, { id: "ext", tab: { id: harness.tabId }, frameId: 2 }, vi.fn()),
+    ).toBe(false);
+    await expect(
+      new Promise((resolve) =>
+        harness.listeners.message({ type: "JT_SUBMITTED" }, { id: "ext", tab: { id: harness.tabId }, frameId: 0 }, resolve),
+      ),
+    ).resolves.toEqual({ ok: false });
+    expect(harness.fetchPaths()).not.toContain("POST /api/applications/app1/submitted");
+  });
+
+  it("fills the next step of the same form on its own while the draft is not sent", async () => {
+    const url = "https://smartapply.indeed.com/beta/indeedapply/form/questions-module/questions/1";
+    const harness = setup({ url, scans: [binariksScan()], routes: { "GET /api/profile": PROFILE } });
+    const track = {
+      applicationId: "app1",
+      company: "Royal Dirkzwager",
+      position: "Senior Frontend Engineer",
+      draft: true,
+      submittedAt: null,
+      formHost: "smartapply.indeed.com",
+      lastFilledUrl: "https://smartapply.indeed.com/beta/indeedapply/form/contact-info-module",
+      autoOptions: { cvId: null, answerQuestions: true, answerHint: "", language: "uk", noticeLabels: null },
+    };
+    harness.session.set(`jt-track:${harness.tabId}`, track);
+
+    harness.listeners.updated(harness.tabId, { url });
+    await vi.waitFor(() => expect(harness.session.get(`jt-run:${harness.tabId}`)).toBeTruthy(), { timeout: 4000 });
+    const state = await harness.finished();
+
+    expect(state.mode).toBe("fill");
+    expect(harness.session.get(`jt-track:${harness.tabId}`).lastFilledUrl).toBe(url);
+  });
+
+  it("marks the application sent when the page after Send has no form to fill", async () => {
+    const url = "https://axence.traffit.com/public/form/thankyou/110";
+    const harness = setup({
+      url,
+      scans: [scanOf()],
+      routes: { "POST /api/applications/app1/submitted": { changed: true, application: { ...APPLICATION, isDraft: false } } },
+    });
+    harness.session.set(`jt-track:${harness.tabId}`, {
+      applicationId: "app1",
+      draft: true,
+      submittedAt: null,
+      formHost: "axence.traffit.com",
+      lastFilledUrl: "https://axence.traffit.com/public/form/a/110",
+      pendingSubmitAt: Date.now(),
+      autoOptions: { cvId: null, answerQuestions: true, answerHint: "", language: "uk", noticeLabels: null },
+    });
+
+    harness.listeners.updated(harness.tabId, { status: "complete" });
+    await vi.waitFor(() => expect(harness.fetchPaths()).toContain("POST /api/applications/app1/submitted"), {
+      timeout: 4000,
+    });
+
+    expect(harness.session.get(`jt-track:${harness.tabId}`)).toMatchObject({ submittedAt: expect.any(Number) });
+    expect(harness.session.get(`jt-run:${harness.tabId}`)).toBeUndefined();
+  });
+
+  it("does not mark anything or start a run on a page without a form when nothing was sent", async () => {
+    const harness = setup({ url: "https://axence.traffit.com/public/jobs", scans: [scanOf()] });
+    harness.session.set(`jt-track:${harness.tabId}`, {
+      applicationId: "app1",
+      draft: true,
+      submittedAt: null,
+      formHost: "axence.traffit.com",
+      lastFilledUrl: "https://axence.traffit.com/public/form/a/110",
+      autoOptions: { cvId: null, answerQuestions: true, answerHint: "", language: "uk", noticeLabels: null },
+    });
+
+    harness.listeners.updated(harness.tabId, { url: "https://axence.traffit.com/public/jobs" });
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+
+    expect(harness.fetchPaths()).not.toContain("POST /api/applications/app1/submitted");
+    expect(harness.session.get(`jt-run:${harness.tabId}`)).toBeUndefined();
+  });
+
+  it("marks the application sent when AI reads a confirmation message on the page", async () => {
+    const harness = setup({
+      url: "https://alterpage.pl/frontend-developer-react/",
+      scans: [scanOf()],
+      routes: {
+        "POST /api/profile/submit-outcome": { status: "ok", outcome: "sent" },
+        "POST /api/applications/app1/submitted": { changed: true, application: { ...APPLICATION, isDraft: false } },
+      },
+    });
+    harness.session.set(`jt-track:${harness.tabId}`, { applicationId: "app1", draft: true, submittedAt: null });
+
+    const response = await new Promise((resolve) =>
+      harness.listeners.message(
+        { type: "JT_SUBMIT_TEXT", texts: ["Wiadomość została wysłana. Dziękujemy."] },
+        { id: "ext", tab: { id: harness.tabId }, frameId: 0 },
+        resolve,
+      ),
+    );
+
+    expect(response).toEqual({ outcome: "sent" });
+    expect(harness.fetchPaths()).toEqual(["POST /api/profile/submit-outcome", "POST /api/applications/app1/submitted"]);
+    expect(harness.session.get(`jt-track:${harness.tabId}`)).toMatchObject({ submittedAt: expect.any(Number) });
+  });
+
+  it("does not mark anything when AI reads an error message", async () => {
+    const harness = setup({
+      url: "https://expans.io/career/react-native-developer/",
+      scans: [scanOf()],
+      routes: { "POST /api/profile/submit-outcome": { status: "ok", outcome: "failed" } },
+    });
+    harness.session.set(`jt-track:${harness.tabId}`, { applicationId: "app1", draft: true, submittedAt: null });
+
+    const response = await new Promise((resolve) =>
+      harness.listeners.message(
+        { type: "JT_SUBMIT_TEXT", texts: ["Wystąpił problem z wysłaniem twojej wiadomości."] },
+        { id: "ext", tab: { id: harness.tabId }, frameId: 0 },
+        resolve,
+      ),
+    );
+
+    expect(response).toEqual({ outcome: "failed" });
+    expect(harness.fetchPaths()).not.toContain("POST /api/applications/app1/submitted");
+  });
+
+  it("remembers that Send was pressed right before the page unloaded", async () => {
+    const harness = setup({ url: "https://axence.traffit.com/public/form/a/110", scans: [scanOf()] });
+    harness.session.set(`jt-track:${harness.tabId}`, { applicationId: "app1", draft: true, submittedAt: null });
+
+    const response = await new Promise((resolve) =>
+      harness.listeners.message({ type: "JT_SUBMIT_PENDING" }, { id: "ext", tab: { id: harness.tabId }, frameId: 0 }, resolve),
+    );
+
+    expect(response).toEqual({ ok: true });
+    expect(harness.session.get(`jt-track:${harness.tabId}`).pendingSubmitAt).toEqual(expect.any(Number));
+  });
+
+  it("does not fill a new page after the application was sent or on another site", async () => {
+    const harness = setup({ url: "https://smartapply.indeed.com/thanks", scans: [scanOf()] });
+    harness.session.set(`jt-track:${harness.tabId}`, {
+      applicationId: "app1",
+      draft: false,
+      submittedAt: Date.now(),
+      formHost: "smartapply.indeed.com",
+      lastFilledUrl: "https://smartapply.indeed.com/review",
+      autoOptions: { cvId: null, answerQuestions: true, answerHint: "", language: "uk", noticeLabels: null },
+    });
+
+    harness.listeners.updated(harness.tabId, { url: "https://smartapply.indeed.com/thanks" });
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+
+    expect(harness.session.get(`jt-run:${harness.tabId}`)).toBeUndefined();
+  });
+
+  it("starts filling on its own once the company site from the handoff has loaded", async () => {
+    const harness = setup({
+      url: "https://jobs.swmansion.com/o/software-engineer/c/new",
+      scans: [scanOf()],
+      routes: { "GET /api/profile": PROFILE, "GET /api/applications/app1": APPLICATION },
+    });
+    harness.session.set("jt-handoff", {
+      sourceTabId: 1,
+      vacancyText: VACANCY,
+      title: "Software Engineer",
+      applicationId: "app1",
+      company: "Software Mansion",
+      position: "Software Engineer",
+      cvId: null,
+      capture: null,
+      autoStart: { cvId: null, answerQuestions: false, answerHint: "", language: "uk", noticeLabels: null },
+      autoStarted: false,
+      createdAt: Date.now(),
+    });
+    harness.session.set("jt-handoff-target", harness.tabId);
+
+    harness.listeners.updated(harness.tabId, { status: "complete" });
+    await vi.waitFor(() => expect(harness.session.get(`jt-run:${harness.tabId}`)).toBeTruthy());
+    const state = await harness.finished();
+
+    expect(state.mode).toBe("fill_and_save");
+    expect(harness.session.get("jt-handoff").autoStarted).toBe(true);
+    expect(harness.fetchPaths()).toContain("GET /api/applications/app1");
   });
 
   it("stops without filling when a step leads to another site", async () => {

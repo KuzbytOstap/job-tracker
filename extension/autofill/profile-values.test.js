@@ -7,6 +7,7 @@ function profile(overrides = {}) {
     lastName: "Shevchenko",
     contactEmail: "ostap@example.com",
     phone: "+380 67 123 45 67",
+    linkedinUrl: "https://www.linkedin.com/in/ostap",
     address: { street: "Khreshchatyk 1", postalCode: "01001", city: "Kyiv", region: "Kyiv region", country: "Ukraine" },
     salary: { amount: 4000, currency: "USD", period: "MONTH" },
     employmentTypes: [],
@@ -49,6 +50,8 @@ describe("buildFillValues", () => {
       region: "Kyiv region",
       country: "Ukraine",
       location: "Kyiv, Ukraine",
+      linkedin: "https://www.linkedin.com/in/ostap",
+      salutation: null,
       salary: { amount: 4000, text: "4000 USD per month" },
     });
   });
@@ -118,5 +121,23 @@ describe("valueForField", () => {
     expect(valueForField("coverLetter", descriptor(), values)).toBeNull();
     expect(valueForField("cv", descriptor(), values)).toBeNull();
     expect(valueForField("other", descriptor(), values)).toBeNull();
+  });
+});
+
+describe("salutation", () => {
+  it("picks the matching option of a select in any language", () => {
+    const values = buildFillValues(profile({ salutation: "MR" }));
+    expect(valueForField("salutation", descriptor({ tag: "select", options: ["-None-", "Mr.", "Mrs.", "Ms."] }), values)).toBe("Mr.");
+    expect(valueForField("salutation", descriptor({ tag: "select", options: ["Pan", "Pani"] }), values)).toBe("Pan");
+
+    const ms = buildFillValues(profile({ salutation: "MS" }));
+    expect(valueForField("salutation", descriptor({ tag: "select", options: ["-None-", "Mr.", "Mrs.", "Ms."] }), ms)).toBe("Ms.");
+  });
+
+  it("offers every alias when the options are not known yet and nothing when the profile has none", () => {
+    expect(valueForField("salutation", descriptor({ tag: "combobox" }), buildFillValues(profile({ salutation: "MR" })))).toMatch(
+      /^Mr\.\|/,
+    );
+    expect(valueForField("salutation", descriptor({ tag: "combobox" }), buildFillValues(profile()))).toBeNull();
   });
 });

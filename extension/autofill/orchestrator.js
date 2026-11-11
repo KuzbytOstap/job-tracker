@@ -5,6 +5,9 @@ import { isClickable } from "./button-classifier.js";
 import { buildFillPlan } from "./fill-plan.js";
 import { buildFillValues } from "./profile-values.js";
 import { buildSummary } from "./run-summary.js";
+import { createVacancyScan } from "./vacancy-scan.js";
+import { readFitEntry, vacancyKey } from "../fit-cache.js";
+import { runVacancyPane, withVacancyPane } from "../vacancy-pane.js";
 
 const MAX_STEPS = 8;
 const STEP_TIMEOUT_MS = 10000;
@@ -16,6 +19,14 @@ const HANDOFF_TTL_MS = 15 * 60 * 1000;
 const HANDOFF_KEY = "jt-handoff";
 const HANDOFF_TARGET_KEY = "jt-handoff-target";
 const HANDOFF_BADGE = "→";
+const TRACK_KEY_PREFIX = "jt-track:";
+const STEP_FILL_DELAY_MS = 1500;
+const ATTACH_SETTLE_MIN_MS = 2000;
+const ATTACH_SETTLE_MAX_MS = 10000;
+const ATTACH_QUIET_MS = 1500;
+const PENDING_SUBMIT_MS = 60000;
+const MAX_SUBMIT_TEXTS = 5;
+const MAX_SUBMIT_TEXT_CHARS = 300;
 const KEEP_ALIVE_MS = 20000;
 const LOADER_FILE = "autofill/loader.js";
 const MAX_VACANCY_CHARS = 50000;
@@ -29,15 +40,20 @@ const KNOWN_SITES = ["djinni.co", "dou.ua"];
 const MAX_QUESTIONS = 15;
 const MAX_HINT_CHARS = 200;
 const USABLE_CONFIDENCES = new Set(["high", "medium"]);
+const AI_SKIPPED_KINDS = new Set(["cv", "coverLetter"]);
+const AI_FALLBACK_REASONS = new Set(["no_value", "low_confidence"]);
 const MAX_MISMATCHES = 3;
 const MAX_MISMATCH_CHARS = 300;
 const MAX_LABEL_TEXT_CHARS = 120;
 const ANSWER_LANGUAGES = new Set(["uk", "en"]);
 const QUESTION_TYPES = {
   text: "text",
+  email: "text",
+  tel: "text",
   textarea: "textarea",
   "select-one": "select",
   radio: "radio",
+  checkbox: "radio",
   number: "number",
   url: "url",
 };
@@ -49,6 +65,7 @@ const ORDERS = {
 };
 
 const activeRuns = new Map();
+const stepFillTimers = new Map();
 
 export function chooseOrder(mode) {
   return ORDERS[mode] ? [...ORDERS[mode]] : [];
@@ -71,6 +88,27 @@ export function nextAction({ scan, stepsTaken, permissionGranted }) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const runKey = (tabId) => `jt-run:${tabId}`;
+
+function trackKey(tabId) {
+  return `${TRACK_KEY_PREFIX}${tabId}`;
+}
+
+async function writeTrack(tabId, application) {
+  if (!application || !application.id) return;
+  const current = await readSession(trackKey(tabId));
+  const same = Boolean(current && current.applicationId === application.id);
+  const submittedAt = same ? current.submittedAt || null : null;
+  await writeSession({
+    [trackKey(tabId)]: {
+      ...(same ? current : {}),
+      applicationId: application.id,
+      company: application.company || null,
+      position: application.position || null,
+      draft: application.isDraft === true && !submittedAt,
+      submittedAt,
+    },
+  });
+}
 
 async function readSession(key) {
   try {
@@ -150,10 +188,10 @@ async function sendToTab(tabId, message) {
   }
 }
 
-async function scanTab(tabId) {
+async function scanTab(tabId, explicit = true) {
   if (!(await injectLoader(tabId))) return null;
   for (let attempt = 0; attempt < SCAN_ATTEMPTS; attempt += 1) {
-    const scan = await sendToTab(tabId, { type: "JT_SCAN" });
+    const scan = await sendToTab(tabId, { type: "JT_SCAN", explicit });
     if (scan && Array.isArray(scan.fields)) return scan;
     await delay(SCAN_RETRY_MS);
   }
@@ -198,8 +236,32 @@ async function collectPage() {
     const text = element.innerText || "";
     if (text.length > mainText.length) mainText = text;
   }
+  const titleSelectors = [
+    '[data-testid="vj-job-title"]',
+    '[data-testid="jobsearch-JobInfoHeader-title"]',
+    ".jobsearch-JobInfoHeader-title",
+  ];
+  const companySelectors = [
+    '[data-testid="company-info-metadata"]',
+    '[data-testid="inlineHeader-companyName"]',
+    '[data-company-name="true"]',
+  ];
+  const pick = (selectors) => selectors.map((selector) => document.querySelector(selector)).find(Boolean) || null;
+  const openJob = new URL(location.href).searchParams.get("vjk");
+  for (let attempt = 0; openJob && attempt < 12 && !pick(titleSelectors); attempt += 1) await wait(250);
+
+  const selectedJob = document.querySelector('[data-testid="viewjob-main-content"]');
+  const selectedTitle = pick(titleSelectors);
+  const selectedCompany = pick(companySelectors);
+  const jobTitle = selectedTitle ? selectedTitle.innerText.trim() : "";
+  const jobCompany = selectedCompany ? (selectedCompany.innerText.split("\n")[0] || "").trim() : "";
+  const selectedText = selectedJob ? selectedJob.innerText || "" : "";
   const pageText =
-    mainText.length >= 800 || mainText.length >= bodyText.length * 0.4 ? mainText : bodyText;
+    selectedText.length >= 200
+      ? selectedText
+      : mainText.length >= 800 || mainText.length >= bodyText.length * 0.4
+        ? mainText
+        : bodyText;
 
   const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')]
     .map((script) => script.textContent || "")
@@ -209,8 +271,8 @@ async function collectPage() {
 
   return {
     isTop: window === window.top,
-    title: document.title || "",
-    siteName: meta('meta[property="og:site_name"]'),
+    title: jobTitle || (openJob ? "" : document.title) || "",
+    siteName: jobCompany || meta('meta[property="og:site_name"]'),
     description: meta('meta[property="og:description"]') || meta('meta[name="description"]'),
     pageText,
     jsonLd,
@@ -258,7 +320,8 @@ async function readPage(tab) {
   }
 
   const frames = (results || []).map((entry) => entry.result).filter(Boolean);
-  return frames.length > 0 ? mergeFrames(frames, tab) : null;
+  if (frames.length === 0) return null;
+  return withVacancyPane(mergeFrames(frames, tab), await runVacancyPane(tab.id, true));
 }
 
 async function readHandoff(tabId) {
@@ -361,6 +424,97 @@ async function finishRun(run) {
       title: run.vacancy.title,
     },
   });
+  if (run.formSeen && !run.cancelled) await rememberFill(run);
+}
+
+async function rememberFill(run) {
+  const track = await readSession(trackKey(run.tabId));
+  if (!track || track.submittedAt) return;
+  let url = "";
+  try {
+    url = (await chrome.tabs.get(run.tabId)).url || "";
+  } catch {
+    return;
+  }
+  const formHost = hostOfUrl(url);
+  if (!formHost) return;
+  await writeSession({
+    [trackKey(run.tabId)]: {
+      ...track,
+      formHost,
+      lastFilledUrl: url,
+      autoOptions: {
+        cvId: run.cvId,
+        answerQuestions: run.answerQuestions,
+        answerHint: run.answerHint,
+        language: run.language,
+        noticeLabels: run.noticeLabels,
+      },
+    },
+  });
+}
+
+async function fillNewStep(tabId, force) {
+  stepFillTimers.delete(tabId);
+  if (activeRuns.has(tabId)) return;
+  const track = await readSession(trackKey(tabId));
+  if (!track || track.submittedAt || !track.autoOptions || !track.formHost) return;
+  let url = "";
+  try {
+    url = (await chrome.tabs.get(tabId)).url || "";
+  } catch {
+    return;
+  }
+  const pending = Number.isFinite(track.pendingSubmitAt) && Date.now() - track.pendingSubmitAt <= PENDING_SUBMIT_MS;
+  if (hostOfUrl(url) !== track.formHost) {
+    if (pending) await markSubmitted(tabId);
+    return;
+  }
+  if (!force && !pending && url === track.lastFilledUrl) return;
+  const scan = await scanTab(tabId);
+  if (!scan) return;
+  if (!scan.hasApplicationForm) {
+    if (pending) await markSubmitted(tabId);
+    return;
+  }
+  await writeSession({ [trackKey(tabId)]: { ...track, lastFilledUrl: url, pendingSubmitAt: null } });
+  await startRun({ ...track.autoOptions, tabId, mode: "fill" });
+}
+
+async function judgeSubmitMessages(tabId, texts) {
+  const track = await readSession(trackKey(tabId));
+  if (!track || !track.applicationId || track.submittedAt) return { outcome: "unknown" };
+  const clean = (Array.isArray(texts) ? texts : [])
+    .filter((text) => typeof text === "string" && text.trim())
+    .map((text) => text.trim().slice(0, MAX_SUBMIT_TEXT_CHARS))
+    .slice(0, MAX_SUBMIT_TEXTS);
+  if (clean.length === 0) return { outcome: "unknown" };
+  let outcome = "unknown";
+  try {
+    const result = await postJson("/api/profile/submit-outcome", { texts: clean });
+    if (result && result.status === "ok") outcome = result.outcome;
+  } catch {
+    return { outcome: "unknown" };
+  }
+  if (outcome === "sent") await markSubmitted(tabId);
+  return { outcome };
+}
+
+async function markSubmitPending(tabId) {
+  const track = await readSession(trackKey(tabId));
+  if (!track || track.submittedAt) return false;
+  await writeSession({ [trackKey(tabId)]: { ...track, pendingSubmitAt: Date.now() } });
+  return true;
+}
+
+function scheduleStepFill(tabId, force = false) {
+  const previous = stepFillTimers.get(tabId);
+  clearTimeout(previous && previous.timer);
+  const forced = force || Boolean(previous && previous.force);
+  stepFillTimers.set(tabId, {
+    force: forced,
+    timer: setTimeout(() => fillNewStep(tabId, forced), STEP_FILL_DELAY_MS),
+  });
 }
 
 async function failRun(run, error) {
@@ -378,19 +532,36 @@ function vacancyLooksValid(run) {
   return looksLikeJobPage({ title: run.vacancy.title || "", pageText: text, jsonLd: [] });
 }
 
+async function withCheckedLabels(capture, url) {
+  const checked = await readFitEntry(vacancyKey(url || "", capture ? capture.vacancyId : ""));
+  if (!capture || !checked) return { capture, checked };
+  return {
+    checked,
+    capture: { ...capture, title: checked.title || capture.title, siteName: checked.company || capture.siteName },
+  };
+}
+
 async function saveApplication(run) {
   try {
     if (run.handoff && run.handoff.applicationId) {
       run.application = await getJson(`/api/applications/${encodeURIComponent(run.handoff.applicationId)}`);
       run.report.save = "duplicate";
     } else {
-      const capture = (run.handoff && run.handoff.capture) || (await readPage(run.tab));
+      const read =
+        run.handoff && run.handoff.capture
+          ? { capture: run.handoff.capture, checked: null }
+          : await withCheckedLabels(await readPage(run.tab), run.tab.url);
+      const { capture, checked } = read;
       if (!capture) {
         run.report.save = "failed";
         run.report.permissionMissing = !run.permissionGranted;
         return;
       }
-      const response = await postJson("/api/applications/from-page", capture);
+      const response = await postJson("/api/applications/from-page", {
+        ...capture,
+        draft: run.order.includes("fill"),
+        ...(checked && checked.analysis ? { fitAnalysis: checked.analysis } : {}),
+      });
       if (response.status !== "created" && response.status !== "duplicate") {
         run.report.save = "failed";
         return;
@@ -412,6 +583,7 @@ async function saveApplication(run) {
     run.vacancy = { text: application.jobPostingText, title: run.vacancy.title, trusted: true };
   }
   await persist(run, { applicationId: application.id });
+  await writeTrack(run.tabId, application);
 }
 
 async function generateLetter(run) {
@@ -493,6 +665,7 @@ function recordFill(run, scan, plan, files, result) {
 
   for (const item of counted) {
     report.skipped.push({ kind: item.kind, label: labelOf(item.id), reason: item.reason });
+    if (AI_FALLBACK_REASONS.has(item.reason) && labelOf(item.id)) run.aiLabels.add(labelOf(item.id));
   }
   for (const item of result.failed || []) {
     if (targets.includes(item.id)) {
@@ -523,6 +696,51 @@ function recordFill(run, scan, plan, files, result) {
   report.consentsLeft = run.consentTexts.size;
 }
 
+function fillSignature(scan) {
+  return JSON.stringify((scan.fields || []).map((field) => [field.label, field.type, field.filled]));
+}
+
+async function waitForQuiet(run, scan) {
+  const started = Date.now();
+  let last = fillSignature(scan);
+  let lastChange = started;
+  let latest = scan;
+  while (!run.cancelled && Date.now() - started < ATTACH_SETTLE_MAX_MS) {
+    await delay(STEP_POLL_MS);
+    const next = await scanTab(run.tabId);
+    if (!next) continue;
+    latest = next;
+    const signature = fillSignature(next);
+    if (signature !== last) {
+      last = signature;
+      lastChange = Date.now();
+      continue;
+    }
+    if (Date.now() - started >= ATTACH_SETTLE_MIN_MS && Date.now() - lastChange >= ATTACH_QUIET_MS) break;
+  }
+  return latest;
+}
+
+async function attachCvFirst(run, scan) {
+  if (!run.cvFile) return scan;
+  const plan = buildFillPlan({ scan, values: run.values, letter: null, cvChosen: true });
+  if (plan.files.length === 0) return scan;
+  const files = plan.files.map((file) => ({ id: file.id, ...run.cvFile }));
+  const response = await sendToTab(run.tabId, { type: "JT_FILL", fields: [], ticks: [], files });
+  const filled = new Set((response && response.filled) || []);
+  const labels = new Map(scan.fields.map((field) => [field.id, field.label]));
+  const report = run.report;
+  report.totalFillable += files.length;
+  report.filledCount += files.filter((file) => filled.has(file.id)).length;
+  if (files.some((file) => filled.has(file.id))) report.cv = "attached";
+  else if (report.cv !== "attached") report.cv = "failed";
+  const failed = response && Array.isArray(response.failed) ? response.failed : files.map((file) => ({ id: file.id }));
+  for (const item of failed) {
+    report.skipped.push({ kind: "cv", label: labels.get(item.id) || "", reason: item.reason || "no_response" });
+  }
+  return waitForQuiet(run, scan);
+}
+
 async function fillPass(run, scan) {
   if (!scan.hasApplicationForm) return;
   run.formSeen = true;
@@ -534,9 +752,11 @@ async function fillPass(run, scan) {
   if (current !== scan && !(await staysOnStartSite(run, current))) return;
 
   await setPhase(run, "fill");
+  const target = await attachCvFirst(run, current);
+  if (run.cancelled || !target.hasApplicationForm) return;
   const plan = buildFillPlan({
-    scan: current,
-    values: run.values,
+    scan: target,
+    values: { ...run.values, position: run.position },
     letter: run.letter,
     cvChosen: Boolean(run.cvFile),
   });
@@ -547,13 +767,18 @@ async function fillPass(run, scan) {
     filled: [],
     failed: [...fields, ...files].map((item) => ({ id: item.id, reason: "no_response" })),
   };
-  recordFill(run, current, plan, files, result);
+  recordFill(run, target, plan, files, result);
   if (run.answerQuestions && !run.cancelled) await answerQuestions(run);
 }
 
-function openQuestions(scan, limit) {
+function isOpenQuestion(run, field) {
+  if (field.filled || !field.label || !QUESTION_TYPES[field.type] || AI_SKIPPED_KINDS.has(field.kind)) return false;
+  return field.kind === "other" || run.aiLabels.has(field.label);
+}
+
+function openQuestions(run, scan, limit) {
   return scan.fields
-    .filter((field) => field.kind === "other" && !field.filled && QUESTION_TYPES[field.type] && field.label)
+    .filter((field) => isOpenQuestion(run, field))
     .slice(0, limit)
     .map((field) => ({
       id: field.id,
@@ -626,7 +851,7 @@ async function answerQuestions(run) {
   if (remaining <= 0) return;
   const scan = await scanTab(run.tabId);
   if (!scan || !scan.hasApplicationForm || run.cancelled) return;
-  const questions = openQuestions(scan, remaining);
+  const questions = openQuestions(run, scan, remaining);
   if (questions.length === 0) return;
 
   run.questionsAsked += questions.length;
@@ -885,6 +1110,7 @@ async function startRun({ tabId, mode, cvId, answerQuestions, answerHint, langua
     lastScan: null,
     warningTexts: new Set(),
     consentTexts: new Set(),
+    aiLabels: new Set(),
   };
   activeRuns.set(tabId, run);
 
@@ -963,7 +1189,7 @@ async function probeTab(tabId) {
   result.handoff = await readHandoff(tabId);
 
   const active = activeRuns.get(tabId);
-  const scan = active ? active.lastScan : await scanTab(tabId);
+  const scan = active ? active.lastScan : await scanTab(tabId, false);
   if (scan) {
     result.hasApplicationForm = Boolean(scan.hasApplicationForm);
     result.allFilled = isAllFilled(scan);
@@ -985,7 +1211,18 @@ async function applicationLabels(applicationId) {
   }
 }
 
-async function openExternal(tabId) {
+function pickAutoStart(options) {
+  if (!options || typeof options !== "object") return null;
+  return {
+    cvId: typeof options.cvId === "string" && options.cvId ? options.cvId : null,
+    answerQuestions: options.answerQuestions === true,
+    answerHint: typeof options.answerHint === "string" ? options.answerHint : "",
+    language: options.language,
+    noticeLabels: options.noticeLabels && typeof options.noticeLabels === "object" ? options.noticeLabels : null,
+  };
+}
+
+async function openExternal(tabId, autoStart) {
   let tab;
   try {
     tab = await chrome.tabs.get(tabId);
@@ -994,7 +1231,7 @@ async function openExternal(tabId) {
   }
   if (!originOf(tab.url || "") || isBlockedHost(tab.url).blocked) return false;
 
-  const scan = await scanTab(tabId);
+  const scan = await scanTab(tabId, false);
   const state = await readSession(runKey(tabId));
   const stateHref = state && state.report && state.report.externalApply ? state.report.externalApply.href : null;
   const href = safeHref((scan && scan.externalApply && scan.externalApply.href) || stateHref || "");
@@ -1014,7 +1251,9 @@ async function openExternal(tabId) {
     position: context.position || labels.position || null,
     cvId: context.cvId ?? null,
     sourceHost: hostOfUrl(tab.url || ""),
-    capture: applicationId ? null : await readPage(tab),
+    capture: applicationId ? null : (await withCheckedLabels(await readPage(tab), tab.url)).capture,
+    autoStart: pickAutoStart(autoStart),
+    autoStarted: false,
     createdAt: Date.now(),
   };
 
@@ -1024,23 +1263,142 @@ async function openExternal(tabId) {
   } catch {
     return false;
   }
-  await writeSession({ [HANDOFF_KEY]: handoff, [HANDOFF_TARGET_KEY]: created.id });
+  const track = await readSession(trackKey(tabId));
+  await writeSession({
+    [HANDOFF_KEY]: handoff,
+    [HANDOFF_TARGET_KEY]: created.id,
+    ...(track ? { [trackKey(created.id)]: track } : {}),
+  });
   await setBadge(created.id, HANDOFF_BADGE);
   return true;
 }
+
+async function markSubmitted(tabId) {
+  const track = await readSession(trackKey(tabId));
+  if (!track || !track.applicationId) return false;
+  if (track.submittedAt) return true;
+  try {
+    await postJson(`/api/applications/${encodeURIComponent(track.applicationId)}/submitted`, {});
+  } catch {
+    return false;
+  }
+  await writeSession({ [trackKey(tabId)]: { ...track, draft: false, submittedAt: Date.now() } });
+  return true;
+}
+
+async function revertSubmitted(tabId) {
+  const track = await readSession(trackKey(tabId));
+  if (!track || !track.applicationId) return false;
+  try {
+    const result = await postJson(`/api/applications/${encodeURIComponent(track.applicationId)}/draft`, {});
+    if (!result.application || !result.application.isDraft) return false;
+  } catch {
+    return false;
+  }
+  await writeSession({ [trackKey(tabId)]: { ...track, draft: true, submittedAt: null } });
+  return true;
+}
+
+async function diagnoseTab(tabId) {
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    return { ok: false };
+  }
+  const page = (await injectLoader(tabId)) ? await sendToTab(tabId, { type: "JT_DIAGNOSE" }) : null;
+  const state = await readSession(runKey(tabId));
+  const track = await readSession(trackKey(tabId));
+  return {
+    ok: true,
+    report: {
+      version: chrome.runtime.getManifest().version,
+      createdAt: new Date().toISOString(),
+      url: tab.url || "",
+      page,
+      run: state ? { status: state.status, mode: state.mode, summary: state.summary, report: state.report } : null,
+      track: track
+        ? {
+            draft: Boolean(track.draft),
+            submitted: Boolean(track.submittedAt),
+            formHost: track.formHost || null,
+            pendingSubmitAt: track.pendingSubmitAt || null,
+          }
+        : null,
+    },
+  };
+}
+
+async function focusNextField(tabId) {
+  if (!(await injectLoader(tabId))) return { found: false, remaining: 0 };
+  return (await sendToTab(tabId, { type: "JT_FOCUS_NEXT" })) || { found: false, remaining: 0 };
+}
+
+async function autoStartHandoff(tabId) {
+  if (activeRuns.has(tabId)) return;
+  const handoff = await readHandoff(tabId);
+  if (!handoff || !handoff.autoStart || handoff.autoStarted) return;
+  await writeSession({ [HANDOFF_KEY]: { ...handoff, autoStarted: true } });
+  await startRun({ ...handoff.autoStart, tabId, mode: "fill_and_save" });
+}
+
+async function canUseSite(url) {
+  const origin = originOf(url);
+  if (!origin || origin === originOf(TRACKER_URL)) return "failed";
+  if (isBlockedHost(url).blocked) return "blocked";
+  if (isKnownSite(url) || (await hasSitePermission(origin))) return "ok";
+  return "needs_site";
+}
+
+const vacancyScan = createVacancyScan({
+  postJson,
+  readPage,
+  readSession,
+  writeSession,
+  canUseSite,
+  startKeepAlive,
+});
 
 const HANDLERS = {
   JT_PROBE: (message) => probeTab(message.tabId),
   JT_RUN_START: (message) => startRun(message),
   JT_RUN_CANCEL: async (message) => ({ ok: await cancelRun(message.tabId) }),
   JT_RUN_GET: async (message) => ({ run: await getRun(message.tabId) }),
-  JT_OPEN_EXTERNAL: async (message) => ({ ok: await openExternal(message.tabId) }),
+  JT_OPEN_EXTERNAL: async (message) => ({ ok: await openExternal(message.tabId, message.autoStart) }),
+  JT_MARK_SUBMITTED: async (message) => ({ ok: await markSubmitted(message.tabId) }),
+  JT_REVERT_SUBMITTED: async (message) => ({ ok: await revertSubmitted(message.tabId) }),
+  JT_FOCUS_NEXT: (message) => focusNextField(message.tabId),
+  JT_DIAGNOSE: (message) => diagnoseTab(message.tabId),
+  JT_FIT_CHECK: (message) => vacancyScan.checkFit(message.tabId),
+  JT_SCAN_START: (message) => vacancyScan.start(message.tabId, message.target, false),
+  JT_SCAN_NEXT: (message) => vacancyScan.nextPage(message.tabId),
+  JT_SCAN_CONTINUE: (message) => vacancyScan.start(message.tabId, message.target, true),
+  JT_SCAN_STOP: async (message) => ({ ok: vacancyScan.stop(message.tabId) }),
+  JT_SCAN_SHOW: async (message) => ({ ok: await vacancyScan.show(message.tabId, message.jk) }),
+};
+
+const TAB_HANDLERS = {
+  JT_SUBMITTED: async (_message, tabId) => ({ ok: await markSubmitted(tabId) }),
+  JT_SUBMIT_PENDING: async (_message, tabId) => ({ ok: await markSubmitPending(tabId) }),
+  JT_SUBMIT_TEXT: (message, tabId) => judgeSubmitMessages(tabId, message.texts),
+  JT_NEXT_STEP: async (_message, tabId) => {
+    scheduleStepFill(tabId, true);
+    return { ok: true };
+  },
 };
 
 function handleMessage(message, sender, sendResponse) {
-  if (!message || typeof message.type !== "string" || !HANDLERS[message.type]) return false;
-  if (!sender || sender.tab || sender.id !== chrome.runtime.id) return false;
+  if (!message || typeof message.type !== "string") return false;
+  if (!sender || sender.id !== chrome.runtime.id) return false;
 
+  if (sender.tab) {
+    const handler = TAB_HANDLERS[message.type];
+    if (!handler || !Number.isInteger(sender.tab.id) || sender.frameId !== 0) return false;
+    handler(message, sender.tab.id).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (!HANDLERS[message.type]) return false;
   HANDLERS[message.type](message).then(sendResponse, () => sendResponse({ ok: false, error: "failed" }));
   return true;
 }
@@ -1051,16 +1409,23 @@ async function refreshHandoffBadge(tabId) {
 
 function handleTabUpdated(tabId, changeInfo) {
   if ((changeInfo.url || changeInfo.status === "loading") && !activeRuns.has(tabId)) removeSession(runKey(tabId));
-  if (changeInfo.status === "complete") refreshHandoffBadge(tabId);
+  if (changeInfo.status === "complete") {
+    refreshHandoffBadge(tabId);
+    autoStartHandoff(tabId);
+  }
+  if (changeInfo.url || changeInfo.status === "complete") scheduleStepFill(tabId);
 }
 
 async function handleTabRemoved(tabId) {
+  const scheduled = stepFillTimers.get(tabId);
+  clearTimeout(scheduled && scheduled.timer);
+  stepFillTimers.delete(tabId);
   const run = activeRuns.get(tabId);
   if (run) {
     run.cancelled = true;
     run.removed = true;
   }
-  await removeSession(runKey(tabId));
+  await removeSession([runKey(tabId), trackKey(tabId), vacancyScan.forget(tabId)]);
   const stored = await readSession(HANDOFF_TARGET_KEY);
   if (stored === tabId) await removeSession([HANDOFF_KEY, HANDOFF_TARGET_KEY]);
 }

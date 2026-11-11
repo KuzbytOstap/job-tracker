@@ -13,6 +13,7 @@ const BEYOND_SCOPE_RULES = [
       /кадров\S*\s+резерв/,
       /будущ/,
       /друг\S*\s+ваканс/,
+      /przyszł/,
     ],
   ],
   [
@@ -44,6 +45,7 @@ const BEYOND_SCOPE_RULES = [
       /(^|\s)акци/,
       /подписк/,
       /подписат/,
+      /informacj\S* handlow/,
     ],
   ],
   [
@@ -60,6 +62,7 @@ const BEYOND_SCOPE_RULES = [
       /груп\S*\s+компан/,
       /інш\S*\s+компан/,
       /друг\S*\s+компан/,
+      /podmiot\S* trzeci/,
     ],
   ],
   ["template", [/template/, /шаблон/]],
@@ -67,7 +70,14 @@ const BEYOND_SCOPE_RULES = [
   ["biometric", [/biometric/, /біометр/, /биометр/]],
 ];
 
-const INFORMATIONAL = [/information clause/, /in accordance with art/, /інформаційн/, /информационн/];
+const INFORMATIONAL = [
+  /information clause/,
+  /in accordance with art/,
+  /інформаційн/,
+  /информационн/,
+  /klauzul\S* informacyjn/,
+  /informujemy/,
+];
 
 const AGREEMENT = [
   /\bi (hereby )?(have read|agree|consent|accept|confirm|acknowledge|understand)/,
@@ -80,6 +90,11 @@ const AGREEMENT = [
   /соглас/,
   /ознакомлен/,
   /подтвержда/,
+  /wyrażam zgod/,
+  /akceptuj/,
+  /zapoznał/,
+  /potwierdzam/,
+  /oświadczam/,
 ];
 
 const STANDARD = [
@@ -109,6 +124,12 @@ const STANDARD = [
   /обработк/,
   /достоверн/,
   /связаться со мной по/,
+  /dan\S* osobow/,
+  /przetwarzani/,
+  /\brodo\b/,
+  /administrator\S*\s+(twoich |pani |pana )?danych/,
+  /polityk\S* prywatno/,
+  /regulamin/,
 ];
 
 const RECRUITMENT = [
@@ -123,6 +144,17 @@ const RECRUITMENT = [
   /подбор\S* персонал/,
   /отбор/,
   /трудоустройств/,
+];
+
+const ACCEPT_ALL = [
+  /\ball (the )?(consents|agreements|of the above)\b/,
+  /^(i )?(accept|agree|select|check|tick|mark)( to)? all\.?$/,
+  /wszystkie zgody/,
+  /zaznacz\S* wszystk/,
+  /(усі|всі) згод/,
+  /(обрати|позначити|відмітити) (усі|всі)/,
+  /все согласи/,
+  /(выбрать|отметить) все/,
 ];
 
 const SHORT_LABEL_CHARS = 60;
@@ -147,12 +179,17 @@ export function classifyConsent({ text, required }) {
   const standard = matchesAny(normalized, STANDARD);
   const requiredForRecruitment = Boolean(required) && standard && matchesAny(normalized, RECRUITMENT);
   if (!agrees && !requiredForRecruitment && matchesAny(normalized, INFORMATIONAL)) {
-    return { decision: "skip", reason: "informational" };
+    return required ? { decision: "tick", reason: "acknowledgement" } : { decision: "skip", reason: "informational" };
   }
-  for (const [reason, patterns] of BEYOND_SCOPE_RULES) {
-    if (reason === "future_use" && requiredForRecruitment) continue;
-    if (matchesAny(normalized, patterns)) return { decision: "warn", reason };
+  if (normalized.length <= SHORT_LABEL_CHARS && matchesAny(normalized, ACCEPT_ALL)) {
+    return { decision: "warn", reason: "accept_all" };
   }
+  const beyond = BEYOND_SCOPE_RULES.filter(([, patterns]) => matchesAny(normalized, patterns))
+    .map(([reason]) => reason)
+    .filter((reason) => !(reason === "future_use" && requiredForRecruitment));
+  const blocking = beyond.find((reason) => reason !== "future_use");
+  if (blocking) return { decision: "warn", reason: blocking };
+  if (beyond.length > 0) return { decision: "tick", reason: "future_recruitment" };
   if (requiredForRecruitment) return { decision: "tick", reason: "standard" };
   if (standard && (agrees || normalized.length <= SHORT_LABEL_CHARS)) {
     return { decision: "tick", reason: "standard" };

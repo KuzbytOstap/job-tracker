@@ -10,7 +10,15 @@ const PLAIN_KINDS = new Set([
   "region",
   "country",
   "location",
+  "linkedin",
+  "position",
 ]);
+
+const SALUTATION_ALIASES = {
+  MR: ["Mr.", "Mr", "Mister", "Pan", "Пан", "Herr", "Господин"],
+  MRS: ["Mrs.", "Mrs", "Pani", "Пані", "Frau", "Госпожа"],
+  MS: ["Ms.", "Ms", "Miss", "Pani", "Пані", "Frau", "Госпожа"],
+};
 
 const PERIOD_TEXT = { HOUR: "per hour", MONTH: "per month", YEAR: "per year" };
 
@@ -52,6 +60,8 @@ export function buildFillValues(profile) {
     region: clean(address.region),
     country,
     location: city ? joinPresent([city, country], ", ") : null,
+    linkedin: clean(profile?.linkedinUrl),
+    salutation: SALUTATION_ALIASES[profile?.salutation] ? profile.salutation : null,
     salary: salaryValues(profile?.salary),
   };
 }
@@ -80,7 +90,26 @@ function salaryValue(salary, d) {
   return salary.text;
 }
 
+function optionKey(text) {
+  return String(text ?? "")
+    .toLowerCase()
+    .replace(/[.\s]/g, "");
+}
+
+function salutationValue(salutation, d) {
+  const aliases = SALUTATION_ALIASES[salutation];
+  if (!aliases) return null;
+  const options = Array.isArray(d.options) ? d.options : [];
+  if (options.length === 0) return aliases.join("|");
+  for (const alias of aliases) {
+    const match = options.find((option) => optionKey(option) === optionKey(alias));
+    if (match) return match;
+  }
+  return null;
+}
+
 function rawValue(kind, d, values) {
+  if (kind === "salutation") return salutationValue(values.salutation, d);
   if (kind === "salary") return salaryValue(values.salary, d);
   if (kind === "phone") return phoneValue(values.phone, d);
   if (PLAIN_KINDS.has(kind)) return values[kind] ?? null;

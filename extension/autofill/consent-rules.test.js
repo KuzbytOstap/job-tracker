@@ -31,20 +31,20 @@ describe("classifyConsent ticks ordinary consents for this application", () => {
 });
 
 describe("classifyConsent warns about consents beyond this application", () => {
-  it("warns about the Zoho current and future recruitment consent", () => {
+  it("ticks the Zoho current and future recruitment consent", () => {
     expect(
       classifyConsent({
         text: "Consent to the processing of personal data for purposes of current and future recruitment processes",
         required: false,
       }),
-    ).toEqual({ decision: "warn", reason: "future_use" });
+    ).toEqual({ decision: "tick", reason: "future_recruitment" });
   });
 
-  it("ticks the required Software Mansion recruitment consent and warns when it is optional", () => {
+  it("ticks the Software Mansion recruitment consent whether it is required or optional", () => {
     const text =
       "Can we process your personal data for the purpose of recruitment process? * I confirm that I have got acquainted with the Privacy Policy. I allow Software Mansion to perform the following actions regarding my personal data, in order to conduct permanent recruitment of employees: storing my personal data for a period of 60 months.";
     expect(classifyConsent({ text, required: true })).toEqual({ decision: "tick", reason: "standard" });
-    expect(classifyConsent({ text, required: false })).toEqual({ decision: "warn", reason: "future_use" });
+    expect(classifyConsent({ text, required: false })).toEqual({ decision: "tick", reason: "future_recruitment" });
   });
 
   it("ticks a required short recruitment question without agreement words", () => {
@@ -54,6 +54,30 @@ describe("classifyConsent warns about consents beyond this application", () => {
         required: true,
       }),
     ).toEqual({ decision: "tick", reason: "standard" });
+  });
+
+  it("ticks the required Polish information clause and the optional future recruitment consent", () => {
+    expect(
+      classifyConsent({
+        text: "* Informujemy, że administratorem Twoich danych w procesie rekrutacji jest Axence Sp. z o.o. Sp.j. z siedzibą w Krakowie.",
+        required: true,
+      }),
+    ).toEqual({ decision: "tick", reason: "standard" });
+    expect(
+      classifyConsent({
+        text: "Wyrażam zgodę na przetwarzanie moich danych osobowych na potrzeby przyszłych działań rekrutacyjnych prowadzonych przez Axence.",
+        required: false,
+      }),
+    ).toEqual({ decision: "tick", reason: "future_recruitment" });
+  });
+
+  it("marks a short accept all box separately and keeps a long terms consent as standard", () => {
+    expect(classifyConsent({ text: "Akceptuję wszystkie zgody", required: false })).toEqual({
+      decision: "warn",
+      reason: "accept_all",
+    });
+    expect(decide("Accept all")).toBe("warn");
+    expect(decide("I accept all terms and conditions and the privacy policy")).toBe("tick");
   });
 
   it("still warns about marketing inside a required recruitment consent", () => {
@@ -90,9 +114,9 @@ describe("classifyConsent warns about consents beyond this application", () => {
     expect(classifyConsent({ text: "Remember me", required: false })).toEqual({ decision: "warn", reason: "remember_me" });
   });
 
-  it("warns about Ukrainian and Russian beyond scope consents", () => {
+  it("warns about Ukrainian and Russian marketing and sharing consents and ticks a future vacancies one", () => {
     expect(decide("Погоджуюсь на розсилку новин компанії")).toBe("warn");
-    expect(decide("Згоден на зберігання резюме в базі кандидатів для інших вакансій")).toBe("warn");
+    expect(decide("Згоден на зберігання резюме в базі кандидатів для інших вакансій")).toBe("tick");
     expect(decide("Согласен на передачу данных третьим лицам")).toBe("warn");
   });
 
@@ -137,6 +161,15 @@ describe("classifyConsent skips non consents", () => {
         required: false,
       }),
     ).toEqual({ decision: "skip", reason: "informational" });
+  });
+
+  it("ticks a required information clause because the form will not send without it", () => {
+    expect(
+      classifyConsent({
+        text: "Information Clause In accordance with art. 13 section 1 and item 2 of GDPR, Administrator inform you that the Administrator of your personal data is Madiff",
+        required: true,
+      }),
+    ).toEqual({ decision: "tick", reason: "acknowledgement" });
   });
 
   it("skips a Ukrainian information clause that only mentions withdrawing consent", () => {
