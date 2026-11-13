@@ -3,6 +3,16 @@ export const detail = {
   loadFailed: "Couldn't load this application.",
   loadingAria: "Loading application details",
   edit: "Edit",
+  draft: {
+    chip: "Draft",
+    message: "Saved by the extension before you sent the application. It turns into a sent application when you press Send on the company site.",
+    markSent: "Mark as sent",
+    marking: "Marking as sent…",
+    markedSent: "{company} marked as sent",
+    revert: "Back to draft",
+    reverting: "Moving back to draft…",
+    reverted: "{company} is a draft again",
+  },
   autoIgnored: {
     message: {
       one: "Shown under <strong>Ignored</strong> because more than {count} day passed without activity. Its stored status wasn't changed, and no status-change record was created for this.",

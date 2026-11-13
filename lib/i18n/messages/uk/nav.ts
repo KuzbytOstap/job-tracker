@@ -17,6 +17,8 @@ export const nav: Messages["nav"] = {
     other: "{count} відгуку",
   },
   addApplication: "Додати відгук",
+  refresh: "Оновити відгуки",
   signOut: "Вийти",
   settings: "Налаштування",
+  profile: "Профіль",
 };

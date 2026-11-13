@@ -5,6 +5,7 @@ import { signOut } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { SettingsButton } from "@/components/console/settings-dialog";
+import { RefreshApplicationsButton } from "@/components/console/refresh-applications-button";
 import { useT } from "@/components/i18n/i18n-provider";
 
 type PipelineTopbarActionsProps = {
@@ -23,6 +24,7 @@ export function PipelineTopbarActions({ onAddClick }: PipelineTopbarActionsProps
         <Plus data-icon="inline-start" />
         {t("nav.addApplication")}
       </Button>
+      <RefreshApplicationsButton />
       <SettingsButton />
       <ThemeToggle />
       <Button

@@ -8,6 +8,10 @@ export async function getAiGlobalLimits(): Promise<AiGlobalLimits> {
 export type AiGlobalLimitsInput = {
   vacancyGenerationLimit?: number;
   hrGenerationLimit?: number;
+  profileGenerationLimit?: number;
+  coverLetterGenerationLimit?: number;
+  fitAnalysisGenerationLimit?: number;
+  formAnswersGenerationLimit?: number;
   tokenLimit?: number;
 };
 

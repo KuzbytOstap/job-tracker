@@ -16,6 +16,10 @@ const limitsBodySchema = z
   .object({
     vacancyGenerationLimit: nonNegativeIntOrNull,
     hrGenerationLimit: nonNegativeIntOrNull,
+    profileGenerationLimit: nonNegativeIntOrNull,
+    coverLetterGenerationLimit: nonNegativeIntOrNull,
+    fitAnalysisGenerationLimit: nonNegativeIntOrNull,
+    formAnswersGenerationLimit: nonNegativeIntOrNull,
     tokenLimit: nonNegativeIntOrNull,
   })
   .strict();

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { checkSession } from "@/lib/auth";
 import { Platform, Status } from "@/app/generated/prisma/enums";
+import type { Prisma } from "@/app/generated/prisma/client";
+import { countFitMismatches, parseStoredFitAnalysis } from "@/lib/fit-analysis";
 import {
   forbiddenResponse,
   jsonError,
@@ -37,6 +39,18 @@ import type { CapturePageResponse } from "@/lib/api-types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+type FitFields = { fitAnalysis?: Prisma.InputJsonValue; fitAnalyzedAt?: Date; fitMismatchCount?: number };
+
+function fitFields(value: unknown): FitFields {
+  const analysis = parseStoredFitAnalysis(value);
+  if (!analysis) return {};
+  return {
+    fitAnalysis: analysis as unknown as Prisma.InputJsonValue,
+    fitAnalyzedAt: new Date(analysis.analyzedAt),
+    fitMismatchCount: countFitMismatches(analysis.items),
+  };
+}
 
 const DUPLICATE_CANDIDATES_LIMIT = 20;
 
@@ -166,6 +180,8 @@ export async function POST(request: NextRequest) {
         jobPostingText,
         sourceUrls: extractUrls(normalizePageText(capture.pageText)),
         status: Status.APPLIED,
+        isDraft: capture.draft === true,
+        ...fitFields(capture.fitAnalysis),
         lastActivityAt: now,
         userId,
       },
